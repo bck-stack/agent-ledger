@@ -43,14 +43,14 @@ const CATEGORY = {
   done: 'done', closed: 'done', complete: 'done', completed: 'done', resolved: 'done',
 };
 
-/** Finds the transition whose name or target status matches `to` (case-insensitive), or else the only transition into
- * the matching status category. Returns its id, target status name and status category key. */
+/** Finds the transition whose name or target status matches `to` (case-insensitive), or else the first transition into
+ * the matching status category (Jira lists transitions in workflow order, so "In Progress" picks the first in-progress
+ * status, not a later review step). Returns its id, target status name and status category key. */
 export async function findTransition(key, to) {
   const { transitions } = await jira(route`/rest/api/3/issue/${key}/transitions`);
   const want = String(to).trim().toLowerCase();
-  const byCategory = transitions.filter((x) => x.to?.statusCategory?.key === CATEGORY[want]);
   const t = transitions.find((x) => x.name.toLowerCase() === want || x.to?.name?.toLowerCase() === want)
-    || (byCategory.length === 1 ? byCategory[0] : null);
+    || transitions.find((x) => x.to?.statusCategory?.key === CATEGORY[want]);
   if (!t) throw Object.assign(new Error(`No transition to "${to}". Available: ${transitions.map((x) => x.to?.name || x.name).join(', ')}`), { status: 400 });
   return { id: t.id, toName: t.to?.name || t.name, category: t.to?.statusCategory?.key };
 }
