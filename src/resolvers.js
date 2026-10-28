@@ -1,19 +1,22 @@
 import Resolver from '@forge/resolver';
 import { registerAgent, revokeAgent, listAgents } from './lib/agents';
-import { listLedger } from './lib/ledger';
+import { listLedger, listForIssue, record } from './lib/ledger';
+import { getPolicy, setPolicy } from './lib/policy';
+import { listPending, takeRequest } from './lib/approvals';
 import { isJiraAdmin } from './lib/jira';
+import { ACTIONS } from './tools';
 
-// Backend for the Agent Ledger page. Reading the ledger is open to anyone who can open the page; registering and
-// revoking agents is for Jira admins only.
+// Backend for the Agent Ledger page and the issue panel. Reading is open to anyone who can open them; managing agents,
+// rules and approvals is for Jira admins only.
 const resolver = new Resolver();
 
 const requireAdmin = async () => {
-  if (!(await isJiraAdmin())) throw new Error('Only Jira admins can manage agents.');
+  if (!(await isJiraAdmin())) throw new Error('Only Jira admins can do this.');
 };
 
 resolver.define('overview', async () => {
-  const [admin, agents, ledger] = await Promise.all([isJiraAdmin(), listAgents(), listLedger({ limit: 50 })]);
-  return { admin, agents, ...ledger };
+  const [admin, agents, ledger, pending, policy] = await Promise.all([isJiraAdmin(), listAgents(), listLedger({ limit: 50 }), listPending(), getPolicy()]);
+  return { admin, agents, pending, policy, ...ledger };
 });
 
 resolver.define('registerAgent', async ({ payload, context }) => {
@@ -25,6 +28,36 @@ resolver.define('revokeAgent', async ({ payload }) => {
   await requireAdmin();
   await revokeAgent(payload.id);
   return { ok: true };
+});
+
+resolver.define('savePolicy', async ({ payload }) => {
+  await requireAdmin();
+  return setPolicy(payload);
+});
+
+// A human decides a waiting request. Approved changes are made as the approver, so Jira checks the approver's
+// permissions, and the ledger shows who let it through.
+resolver.define('decide', async ({ payload, context }) => {
+  await requireAdmin();
+  const request = await takeRequest(payload.id);
+  const decided = { ...request.entry, requestId: request.id, decidedBy: context.accountId };
+  if (!payload.approve) {
+    await record({ ...decided, outcome: 'denied', detail: request.rule });
+    return { ok: true };
+  }
+  try {
+    const action = ACTIONS[request.tool];
+    const { change } = await action.apply(request.args, await action.plan(request.args));
+    await record({ ...decided, outcome: 'done', detail: 'Approved', change });
+  } catch (e) {
+    await record({ ...decided, outcome: 'error', detail: String(e.message).slice(0, 300) });
+  }
+  return { ok: true };
+});
+
+resolver.define('issueActivity', async ({ context }) => {
+  const key = context.extension?.issue?.key;
+  return { issueKey: key, entries: key ? await listForIssue(key) : [] };
 });
 
 export const handler = resolver.getDefinitions();

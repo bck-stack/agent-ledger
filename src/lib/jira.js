@@ -40,17 +40,20 @@ const CATEGORY = {
   done: 'done', closed: 'done', complete: 'done', completed: 'done', resolved: 'done',
 };
 
-/** Moves the issue through the transition whose name or target status matches `to` (case-insensitive), or else
- * through the only transition into the matching status category. */
-export async function transition(key, to) {
+/** Finds the transition whose name or target status matches `to` (case-insensitive), or else the only transition into
+ * the matching status category. Returns its id, target status name and status category key. */
+export async function findTransition(key, to) {
   const { transitions } = await jira(route`/rest/api/3/issue/${key}/transitions`);
   const want = String(to).trim().toLowerCase();
   const byCategory = transitions.filter((x) => x.to?.statusCategory?.key === CATEGORY[want]);
   const t = transitions.find((x) => x.name.toLowerCase() === want || x.to?.name?.toLowerCase() === want)
     || (byCategory.length === 1 ? byCategory[0] : null);
   if (!t) throw Object.assign(new Error(`No transition to "${to}". Available: ${transitions.map((x) => x.to?.name || x.name).join(', ')}`), { status: 400 });
-  await jira(route`/rest/api/3/issue/${key}/transitions`, { method: 'POST', body: { transition: { id: t.id } } });
-  return t.to?.name || t.name;
+  return { id: t.id, toName: t.to?.name || t.name, category: t.to?.statusCategory?.key };
+}
+
+export async function applyTransition(key, transitionId) {
+  await jira(route`/rest/api/3/issue/${key}/transitions`, { method: 'POST', body: { transition: { id: transitionId } } });
 }
 
 /** True when the current user is a Jira administrator (only they may register or revoke agents). */

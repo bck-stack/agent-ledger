@@ -1,13 +1,16 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { randomUUID } from 'node:crypto';
 
-// Entries are stored under an inverted timestamp so a plain key scan returns the newest first.
+// Entries are stored under an inverted timestamp so a plain key scan returns the newest first. Each entry is also
+// written under its issue key, so the issue panel can list one issue's history without scanning everything.
 const invertedTime = () => String(9_999_999_999_999 - Date.now()).padStart(13, '0');
 
 export async function record(entry) {
   const id = randomUUID();
   const full = { id, at: new Date().toISOString(), ...entry };
-  await kvs.set(`ledger:${invertedTime()}:${id}`, full);
+  const t = invertedTime();
+  await kvs.set(`ledger:${t}:${id}`, full);
+  if (full.issueKey) await kvs.set(`byissue:${full.issueKey}:${t}:${id}`, full);
   return full;
 }
 
@@ -16,4 +19,9 @@ export async function listLedger({ limit = 50, cursor } = {}) {
   if (cursor) q = q.cursor(cursor);
   const { results, nextCursor } = await q.getMany();
   return { entries: results.map((r) => r.value), nextCursor };
+}
+
+export async function listForIssue(issueKey, limit = 20) {
+  const { results } = await kvs.query().where('key', WhereConditions.beginsWith(`byissue:${issueKey}:`)).limit(limit).getMany();
+  return results.map((r) => r.value);
 }
