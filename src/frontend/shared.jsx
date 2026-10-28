@@ -1,55 +1,78 @@
 import React from 'react';
-import { Em, Text, Stack, DynamicTable, Lozenge, User } from '@forge/react';
+import { Text, Em, Stack, Inline, DynamicTable, Lozenge, User, Link } from '@forge/react';
 
 // Pieces shared by the Agent Ledger page and the issue panel.
-export const OUTCOME = { done: 'success', pending: 'inprogress', rejected: 'removed', blocked: 'removed', denied: 'removed', error: 'moved' };
-export const time = (iso) => new Date(iso).toLocaleString();
+export const OUTCOME = {
+  done: ['Done', 'success'],
+  pending: ['Waiting for approval', 'inprogress'],
+  rejected: ['Rejected', 'removed'],
+  blocked: ['Blocked by rule', 'removed'],
+  denied: ['Denied', 'removed'],
+  error: ['Failed', 'moved'],
+};
+const ACTION = { 'get-issue': 'Read', 'add-comment': 'Comment', 'update-summary': 'Rename', transition: 'Change status', review: 'Review' };
+const EVIDENCE = { pass: ['Evidence holds', 'success'], fail: ['Evidence contradicts done', 'removed'], none: ['No evidence linked', 'default'] };
+
+export const time = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const cellsOf = (values) => values.map((content, i) => ({ key: String(i), content }));
 export const headOf = (names) => ({ cells: names.map((c) => ({ key: c, content: c })) });
 
 export function describeChange(c) {
   if (!c) return '';
-  if (c.field === 'comment') return `comment: "${c.to}"`;
-  return `${c.field}: ${c.from ?? '-'} -> ${c.to ?? '-'}`;
+  if (c.field === 'comment') return `"${c.to}"`;
+  return `${c.field[0].toUpperCase()}${c.field.slice(1)}: ${c.from ?? '-'} → ${c.to ?? '-'}`;
 }
 
 export const AgentBadge = ({ agent }) => (agent
   ? <Lozenge appearance="success">{agent.name}</Lozenge>
-  : <Lozenge appearance="removed">unverified</Lozenge>);
+  : <Lozenge appearance="removed">Unverified</Lozenge>);
 
-const EVIDENCE = { pass: 'success', fail: 'removed', none: 'default' };
+/** The agent, with the client it says it runs in underneath (a claim, so in italics). */
+const AgentCell = ({ entry }) => (
+  <Stack space="space.050">
+    <AgentBadge agent={entry.agent} />
+    {entry.client && <Em>{`via ${entry.client}`}</Em>}
+  </Stack>
+);
 
 /** The acceptance check behind a move to done: verdict plus the findings that explain it. */
 export const Evidence = ({ evidence }) => (evidence ? (
   <Stack space="space.050">
-    <Lozenge appearance={EVIDENCE[evidence.verdict]}>{`evidence: ${evidence.verdict}`}</Lozenge>
+    <Lozenge appearance={EVIDENCE[evidence.verdict][1]}>{EVIDENCE[evidence.verdict][0]}</Lozenge>
     {evidence.findings.map((f) => <Text key={f}>{f}</Text>)}
   </Stack>
 ) : null);
 
-export const Outcome = ({ entry }) => (
-  <Stack space="space.050">
-    <Lozenge appearance={OUTCOME[entry.outcome] || 'default'}>{entry.outcome}{entry.detail ? `: ${entry.detail}` : ''}</Lozenge>
-    {entry.evidence && <Lozenge appearance={EVIDENCE[entry.evidence.verdict]}>{`evidence: ${entry.evidence.verdict}`}</Lozenge>}
-  </Stack>
-);
+/** Short label first; the reason (rule, missing key, approver) underneath, so nothing is cut off. */
+export const Outcome = ({ entry }) => {
+  const [label, appearance] = OUTCOME[entry.outcome] || [entry.outcome, 'default'];
+  return (
+    <Stack space="space.050">
+      <Inline space="space.050">
+        <Lozenge appearance={appearance}>{label}</Lozenge>
+        {entry.evidence && <Lozenge appearance={EVIDENCE[entry.evidence.verdict][1]}>{EVIDENCE[entry.evidence.verdict][0]}</Lozenge>}
+      </Inline>
+      {entry.decidedBy && <Inline space="space.050"><Text>{entry.outcome === 'denied' ? 'Denied by' : 'Approved by'}</Text><User accountId={entry.decidedBy} /></Inline>}
+      {entry.detail && entry.detail !== 'Approved' && <Text>{entry.detail}</Text>}
+    </Stack>
+  );
+};
 
 /** The ledger as a table. `compact` drops the issue column for the issue panel. */
 export const LedgerTable = ({ entries, compact = false }) => (
   <DynamicTable
     emptyView="No agent activity yet."
     head={headOf(compact
-      ? ['When', 'For user', 'Agent', 'Action', 'Change', 'Reason', 'Result']
-      : ['When', 'For user', 'Agent', 'Client (claimed)', 'Action', 'Issue', 'Change', 'Reason', 'Result'])}
+      ? ['When', 'Agent', 'For user', 'Action', 'Change', 'Reason', 'Result']
+      : ['When', 'Agent', 'For user', 'Action', 'Issue', 'Change', 'Reason', 'Result'])}
     rows={entries.map((e) => ({
       key: e.id,
       cells: cellsOf([
         time(e.at),
+        <AgentCell entry={e} />,
         e.accountId ? <User accountId={e.accountId} /> : '-',
-        <AgentBadge agent={e.agent} />,
-        ...(compact ? [] : [e.client ? <Em>{e.client}</Em> : '-']),
-        e.decidedBy ? <>{e.tool} (decided by <User accountId={e.decidedBy} />)</> : e.tool,
-        ...(compact ? [] : [e.issueKey || '-']),
+        ACTION[e.tool] || e.tool,
+        ...(compact ? [] : [e.issueKey ? <Link href={`/browse/${e.issueKey}`}>{e.issueKey}</Link> : '-']),
         describeChange(e.change),
         e.reason || '-',
         <Outcome entry={e} />,

@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Text, Stack, Inline, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label, Toggle, Checkbox,
-  SectionMessage, CodeBlock, Lozenge, User, Spinner,
+  SectionMessage, CodeBlock, Lozenge, User, Spinner, Select, Strong,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { LedgerTable, AgentBadge, Evidence, cellsOf, headOf, time } from './shared';
+
+// Atlassian's MCP endpoint for this app; agents connect here and see the Agent Ledger tools.
+const MCP_URL = 'https://mcp.atlassian.com/forge/3d0430b6-4293-4d01-bacb-e7c876042bb5';
 
 // What the agent asked for, in one line, for the approval queue.
 function describeRequest({ tool, args }) {
@@ -13,6 +16,39 @@ function describeRequest({ tool, args }) {
   if (tool === 'add-comment') return `comment: "${String(args.text || '').slice(0, 120)}"`;
   return tool;
 }
+
+const FILTERS = [
+  { label: 'All activity', value: 'all' },
+  { label: 'Changes made', value: 'done' },
+  { label: 'Refused (rejected, blocked, denied)', value: 'refused' },
+  { label: 'Waiting for approval', value: 'pending' },
+];
+const REFUSED = ['rejected', 'blocked', 'denied'];
+
+const Count = ({ n, label }) => (
+  <Stack space="space.0">
+    <Strong>{String(n)}</Strong>
+    <Text>{label}</Text>
+  </Stack>
+);
+
+const LedgerPanel = ({ entries }) => {
+  const [filter, setFilter] = useState(FILTERS[0]);
+  const shown = entries.filter((e) => filter.value === 'all'
+    || (filter.value === 'refused' ? REFUSED.includes(e.outcome) : e.outcome === filter.value));
+  return (
+    <Stack space="space.200">
+      <Inline space="space.400">
+        <Count n={entries.filter((e) => e.outcome === 'done').length} label="changes made" />
+        <Count n={entries.filter((e) => REFUSED.includes(e.outcome)).length} label="attempts refused" />
+        <Count n={entries.filter((e) => e.outcome === 'pending').length} label="sent to a human" />
+        <Count n={new Set(entries.filter((e) => e.agent).map((e) => e.agent.id)).size} label="verified agents" />
+      </Inline>
+      <Select inputId="ledger-filter" options={FILTERS} value={filter} onChange={(v) => setFilter(v)} />
+      <LedgerTable entries={shown} />
+    </Stack>
+  );
+};
 
 const ApprovalsPanel = ({ admin, pending, reload }) => {
   const decide = async (id, approve) => {
@@ -87,6 +123,14 @@ const scopeOf = (a) => [
   a.actions?.length ? `may: ${a.actions.map((x) => ACTION_LABELS[x] || x).join(', ')}` : 'all actions',
 ].join(' / ');
 
+const ConnectHelp = () => (
+  <SectionMessage appearance="information" title="Connect an agent">
+    <Text>1. Register the agent below and copy its key. 2. A site admin turns on this app's tools under Atlassian Administration, Connected apps, Agent Ledger, Tools. 3. Add the MCP server to the agent's client and sign in with Atlassian:</Text>
+    <CodeBlock language="text" text={MCP_URL} />
+    <Text>4. Tell the agent to pass agentKey and a one-line reason on every Agent Ledger tool call, for example in its project instructions.</Text>
+  </SectionMessage>
+);
+
 const AgentsPanel = ({ admin, agents, reload }) => {
   const [name, setName] = useState('');
   const [projects, setProjects] = useState('');
@@ -106,6 +150,7 @@ const AgentsPanel = ({ admin, agents, reload }) => {
   const toggleAction = (a) => setActions(actions.includes(a) ? actions.filter((x) => x !== a) : [...actions, a]);
   return (
     <Stack space="space.200">
+      <ConnectHelp />
       {admin ? (
         <Stack space="space.100">
           <Label labelFor="agent-name">New agent</Label>
@@ -162,7 +207,7 @@ const App = () => {
   if (data.error) return <SectionMessage appearance="error"><Text>{data.error}</Text></SectionMessage>;
   return (
     <Stack space="space.200">
-      <Text>Every change an AI agent makes through Agent Ledger: for which user, by which verified agent, why, and what changed.</Text>
+      <Text>What AI agents did in Jira through Agent Ledger: which verified agent, for which user, why, and what changed. Refused attempts are kept too.</Text>
       <Tabs id="agent-ledger-tabs">
         <TabList>
           <Tab>Ledger</Tab>
@@ -170,7 +215,7 @@ const App = () => {
           <Tab>Rules</Tab>
           <Tab>Agents</Tab>
         </TabList>
-        <TabPanel><LedgerTable entries={data.entries} /></TabPanel>
+        <TabPanel><LedgerPanel entries={data.entries} /></TabPanel>
         <TabPanel><ApprovalsPanel admin={data.admin} pending={data.pending} reload={reload} /></TabPanel>
         <TabPanel><RulesPanel admin={data.admin} policy={data.policy} reload={reload} /></TabPanel>
         <TabPanel><AgentsPanel admin={data.admin} agents={data.agents} reload={reload} /></TabPanel>
