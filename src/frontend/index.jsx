@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Heading, Text, Em, Stack, Inline, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label,
+  Text, Em, Stack, Inline, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label,
   SectionMessage, CodeBlock, Lozenge, User, Spinner,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -99,7 +99,6 @@ const App = () => {
   if (data.error) return <SectionMessage appearance="error"><Text>{data.error}</Text></SectionMessage>;
   return (
     <Stack space="space.200">
-      <Heading as="h2">Agent Ledger</Heading>
       <Text>Every change an AI agent makes through Agent Ledger: for which user, by which verified agent, why, and what changed.</Text>
       <Tabs id="agent-ledger-tabs">
         <TabList>
