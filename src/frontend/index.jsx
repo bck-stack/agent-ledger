@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Text, Stack, Inline, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label, Toggle,
+  Text, Stack, Inline, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label, Toggle, Checkbox,
   SectionMessage, CodeBlock, Lozenge, User, Spinner,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -80,24 +80,30 @@ const RulesPanel = ({ admin, policy, reload }) => {
   );
 };
 
+const ACTION_LABELS = { 'get-issue': 'read issues', 'add-comment': 'comment', 'update-summary': 'rename', transition: 'change status' };
+
+const scopeOf = (a) => [
+  a.projects?.length ? `projects: ${a.projects.join(', ')}` : 'all projects',
+  a.actions?.length ? `may: ${a.actions.map((x) => ACTION_LABELS[x] || x).join(', ')}` : 'all actions',
+].join(' / ');
+
 const AgentsPanel = ({ admin, agents, reload }) => {
   const [name, setName] = useState('');
+  const [projects, setProjects] = useState('');
+  const [actions, setActions] = useState([]);
   const [issued, setIssued] = useState(null);
   const [error, setError] = useState(null);
-  const register = async () => {
+  const run = async (fn) => {
     setError(null);
-    try {
-      setIssued(await invoke('registerAgent', { name }));
-      setName('');
-      reload();
-    } catch (e) {
-      setError(String(e.message || e));
-    }
+    try { await fn(); reload(); } catch (e) { setError(String(e.message || e)); }
   };
-  const revoke = async (id) => {
-    await invoke('revokeAgent', { id });
-    reload();
-  };
+  const register = () => run(async () => {
+    setIssued(await invoke('registerAgent', { name, projects, actions }));
+    setName(''); setProjects(''); setActions([]);
+  });
+  const rotate = (id) => run(async () => setIssued(await invoke('rotateKey', { id })));
+  const revoke = (id) => run(() => invoke('revokeAgent', { id }));
+  const toggleAction = (a) => setActions(actions.includes(a) ? actions.filter((x) => x !== a) : [...actions, a]);
   return (
     <Stack space="space.200">
       {admin ? (
@@ -105,8 +111,15 @@ const AgentsPanel = ({ admin, agents, reload }) => {
           <Label labelFor="agent-name">New agent</Label>
           <Inline space="space.100">
             <Textfield id="agent-name" placeholder="e.g. Claude Code (backend team)" value={name} onChange={(e) => setName(e.target.value)} />
-            <Button appearance="primary" onClick={register} isDisabled={!name.trim()}>Register agent</Button>
+            <Textfield id="agent-projects" placeholder="Projects, e.g. KAN, OPS (empty = all)" value={projects} onChange={(e) => setProjects(e.target.value)} />
           </Inline>
+          <Inline space="space.200">
+            {Object.entries(ACTION_LABELS).map(([a, label]) => (
+              <Checkbox key={a} label={label} isChecked={actions.includes(a)} onChange={() => toggleAction(a)} />
+            ))}
+          </Inline>
+          <Text>Leave every action unticked to allow them all. The key is bound to the first Jira user who uses it.</Text>
+          <Button appearance="primary" onClick={register} isDisabled={!name.trim()}>Register agent</Button>
         </Stack>
       ) : <Text>Only Jira admins can register or revoke agents.</Text>}
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
@@ -118,15 +131,22 @@ const AgentsPanel = ({ admin, agents, reload }) => {
       )}
       <DynamicTable
         emptyView="No agents registered yet."
-        head={headOf(['Agent', 'Key ends with', 'Registered', 'Status', 'Action'])}
+        head={headOf(['Agent', 'Scope', 'Bound to', 'Last used', 'Key ends with', 'Status', 'Actions'])}
         rows={agents.map((a) => ({
           key: a.id,
           cells: cellsOf([
             a.name,
+            scopeOf(a),
+            a.boundTo ? <User accountId={a.boundTo} /> : 'first user to use it',
+            a.lastUsedAt ? `${time(a.lastUsedAt)} (${a.uses} calls)` : 'never',
             `...${a.keyHint}`,
-            time(a.createdAt),
             a.revoked ? <Lozenge appearance="removed">revoked</Lozenge> : <Lozenge appearance="success">active</Lozenge>,
-            admin && !a.revoked ? <Button appearance="subtle" onClick={() => revoke(a.id)}>Revoke</Button> : '',
+            admin && !a.revoked ? (
+              <Inline space="space.050">
+                <Button appearance="subtle" onClick={() => rotate(a.id)}>New key</Button>
+                <Button appearance="subtle" onClick={() => revoke(a.id)}>Revoke</Button>
+              </Inline>
+            ) : '',
           ]),
         }))}
       />

@@ -1,4 +1,4 @@
-import { agentForKey } from './lib/agents';
+import { agentForKey, authorize } from './lib/agents';
 import { record } from './lib/ledger';
 import { getPolicy, evaluate } from './lib/policy';
 import { createRequest } from './lib/approvals';
@@ -68,6 +68,11 @@ function tool(name) {
     if (!entry.reason) {
       await record({ ...entry, outcome: 'rejected', detail: 'No reason given' });
       return 'Rejected: every change needs a short reason (the reason input).';
+    }
+    const allowed = await authorize(agent, { accountId: entry.accountId, action: name, projectKey: args.issueKey.split('-')[0] });
+    if (!allowed.ok) {
+      await record({ ...entry, outcome: 'rejected', detail: allowed.reason });
+      return `Rejected: ${allowed.reason}.`;
     }
     try {
       const plan = await action.plan(args, { cloudId: siteContext?.cloudId });

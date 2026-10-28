@@ -3,18 +3,46 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 // Each agent gets its own key, shown to the admin once. Only the key's sha256 is stored, so a leaked storage dump
 // cannot be used to act as an agent. An agent proves who it is by sending its key with every tool call.
+// A key that leaks anyway is contained: it is bound to the Jira user who first used it, limited to the agent's
+// projects and actions, and can be replaced in one click.
 const KEY_PREFIX = 'agl_';
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+const newKey = () => KEY_PREFIX + randomBytes(24).toString('base64url');
+const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
-export async function registerAgent({ name, createdBy }) {
+export const ACTION_NAMES = ['get-issue', 'add-comment', 'update-summary', 'transition'];
+
+async function issueKey(agent) {
+  const key = newKey();
+  const keyHash = sha256(key);
+  await kvs.set(`agentkey:${keyHash}`, agent.id);
+  return { key, keyHash, keyHint: key.slice(-4) };
+}
+
+/** `projects`: comma-separated project keys ('' = all). `actions`: subset of ACTION_NAMES (empty = all). */
+export async function registerAgent({ name, createdBy, projects, actions }) {
   const clean = String(name || '').trim().slice(0, 60);
   if (!clean) throw new Error('Agent name is required.');
-  const id = randomUUID();
-  const key = KEY_PREFIX + randomBytes(24).toString('base64url');
-  const agent = { id, name: clean, createdBy, createdAt: new Date().toISOString(), revoked: false, keyHint: key.slice(-4) };
-  await kvs.set(`agent:${id}`, agent);
-  await kvs.set(`agentkey:${sha256(key)}`, id);
-  return { agent, key };
+  const agent = {
+    id: randomUUID(), name: clean, createdBy, createdAt: new Date().toISOString(), revoked: false,
+    projects: list(projects).map((p) => p.toUpperCase()),
+    actions: (actions || []).filter((a) => ACTION_NAMES.includes(a)),
+    boundTo: null, lastUsedAt: null, uses: 0,
+  };
+  const { key, keyHash, keyHint } = await issueKey(agent);
+  await kvs.set(`agent:${agent.id}`, { ...agent, keyHash, keyHint });
+  return { agent: { ...agent, keyHint }, key };
+}
+
+/** A new key for the agent; the old one stops working at once. The user binding is cleared with it. */
+export async function rotateKey(id) {
+  const agent = await kvs.get(`agent:${id}`);
+  if (!agent || agent.revoked) throw new Error('Unknown or revoked agent.');
+  if (agent.keyHash) await kvs.delete(`agentkey:${agent.keyHash}`);
+  const { key, keyHash, keyHint } = await issueKey(agent);
+  const updated = { ...agent, keyHash, keyHint, boundTo: null, rotatedAt: new Date().toISOString() };
+  await kvs.set(`agent:${id}`, updated);
+  return { agent: updated, key };
 }
 
 export async function revokeAgent(id) {
@@ -25,14 +53,37 @@ export async function revokeAgent(id) {
 
 export async function listAgents() {
   const { results } = await kvs.query().where('key', WhereConditions.beginsWith('agent:')).limit(100).getMany();
-  return results.map((r) => r.value).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return results.map(({ value: { keyHash, ...a } }) => a).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 /** Returns the registered, not revoked agent that owns this key, or null. */
 export async function agentForKey(key) {
   if (typeof key !== 'string' || !key.startsWith(KEY_PREFIX)) return null;
-  const id = await kvs.get(`agentkey:${sha256(key)}`);
+  const hash = sha256(key);
+  const id = await kvs.get(`agentkey:${hash}`);
   if (!id) return null;
   const agent = await kvs.get(`agent:${id}`);
-  return agent && !agent.revoked ? agent : null;
+  // Agents registered before key rotation existed have no keyHash; their one key is still valid.
+  if (!agent || agent.revoked || (agent.keyHash && agent.keyHash !== hash)) return null;
+  return agent;
+}
+
+/**
+ * Whether this agent may do `action` on `projectKey` for `accountId`. The first use binds the key to that Jira user;
+ * from then on the key is refused for anyone else. Allowed calls update the agent's last use.
+ */
+export async function authorize(agent, { accountId, action, projectKey }) {
+  if (agent.boundTo && accountId && agent.boundTo !== accountId) {
+    return { ok: false, reason: 'This agent key is bound to another Jira user' };
+  }
+  if (agent.projects?.length && !agent.projects.includes(projectKey)) {
+    return { ok: false, reason: `This agent may only work in ${agent.projects.join(', ')}` };
+  }
+  if (agent.actions?.length && !agent.actions.includes(action)) {
+    return { ok: false, reason: `This agent may not ${action}` };
+  }
+  await kvs.set(`agent:${agent.id}`, {
+    ...agent, boundTo: agent.boundTo || accountId || null, lastUsedAt: new Date().toISOString(), uses: (agent.uses || 0) + 1,
+  });
+  return { ok: true };
 }

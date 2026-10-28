@@ -1,5 +1,5 @@
 import Resolver from '@forge/resolver';
-import { registerAgent, revokeAgent, listAgents } from './lib/agents';
+import { registerAgent, revokeAgent, rotateKey, listAgents } from './lib/agents';
 import { listLedger, listForIssue, record } from './lib/ledger';
 import { getPolicy, setPolicy } from './lib/policy';
 import { listPending, takeRequest } from './lib/approvals';
@@ -21,7 +21,12 @@ resolver.define('overview', async () => {
 
 resolver.define('registerAgent', async ({ payload, context }) => {
   await requireAdmin();
-  return registerAgent({ name: payload.name, createdBy: context.accountId });
+  return registerAgent({ name: payload.name, createdBy: context.accountId, projects: payload.projects, actions: payload.actions });
+});
+
+resolver.define('rotateKey', async ({ payload }) => {
+  await requireAdmin();
+  return rotateKey(payload.id);
 });
 
 resolver.define('revokeAgent', async ({ payload }) => {
