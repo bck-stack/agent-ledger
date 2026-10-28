@@ -4,7 +4,7 @@ import ForgeReconciler, {
   SectionMessage, CodeBlock, Lozenge, User, Spinner,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { LedgerTable, AgentBadge, cellsOf, headOf, time } from './shared';
+import { LedgerTable, AgentBadge, Evidence, cellsOf, headOf, time } from './shared';
 
 // What the agent asked for, in one line, for the approval queue.
 function describeRequest({ tool, args }) {
@@ -22,7 +22,7 @@ const ApprovalsPanel = ({ admin, pending, reload }) => {
   return (
     <DynamicTable
       emptyView="Nothing is waiting for a human."
-      head={headOf(['Asked', 'For user', 'Agent', 'Issue', 'Request', 'Reason', 'Rule', 'Decision'])}
+      head={headOf(['Asked', 'For user', 'Agent', 'Issue', 'Request', 'Reason', 'Rule', 'Evidence', 'Decision'])}
       rows={pending.map((p) => ({
         key: p.id,
         cells: cellsOf([
@@ -33,6 +33,7 @@ const ApprovalsPanel = ({ admin, pending, reload }) => {
           describeRequest(p),
           p.entry.reason,
           p.rule,
+          p.evidence ? <Evidence evidence={p.evidence} /> : '-',
           admin ? (
             <Inline space="space.100">
               <Button appearance="primary" onClick={() => decide(p.id, true)}>Approve</Button>
@@ -56,6 +57,10 @@ const RulesPanel = ({ admin, policy, reload }) => {
   const toggle = (k) => { setSaved(false); setDraft({ ...draft, [k]: !draft[k] }); };
   return (
     <Stack space="space.200">
+      <Inline space="space.100" alignBlock="center">
+        <Toggle id="done-evidence" isChecked={draft.doneNeedsEvidence} isDisabled={!admin} onChange={() => toggle('doneNeedsEvidence')} />
+        <Label labelFor="done-evidence">Refuse done when the evidence contradicts it (unticked criteria, open pull requests, failed deployment)</Label>
+      </Inline>
       <Inline space="space.100" alignBlock="center">
         <Toggle id="done-approval" isChecked={draft.doneNeedsApproval} isDisabled={!admin} onChange={() => toggle('doneNeedsApproval')} />
         <Label labelFor="done-approval">Moving an issue to done needs a human</Label>

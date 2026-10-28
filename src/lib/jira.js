@@ -20,7 +20,10 @@ const adf = (text) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph',
 
 export async function getIssue(key) {
   const d = await jira(route`/rest/api/3/issue/${key}?fields=summary,status,labels,assignee,description`);
-  return { key: d.key, summary: d.fields.summary, status: d.fields.status?.name, labels: d.fields.labels || [], assignee: d.fields.assignee?.displayName || null };
+  return {
+    id: d.id, key: d.key, summary: d.fields.summary, status: d.fields.status?.name, labels: d.fields.labels || [],
+    assignee: d.fields.assignee?.displayName || null, description: d.fields.description || null,
+  };
 }
 
 export async function addComment(key, text) {

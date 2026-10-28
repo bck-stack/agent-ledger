@@ -3,6 +3,7 @@ import { record } from './lib/ledger';
 import { getPolicy, evaluate } from './lib/policy';
 import { createRequest } from './lib/approvals';
 import { getIssue, addComment, setSummary, findTransition, applyTransition } from './lib/jira';
+import { evidenceReport } from './lib/evidence';
 
 // MCP tools that agents use to work in Jira. Every call, allowed or not, lands in the ledger with the Atlassian user it
 // runs for (verified by Atlassian), the agent (verified by its key) and the client the agent names (its own claim).
@@ -10,11 +11,11 @@ import { getIssue, addComment, setSummary, findTransition, applyTransition } fro
 const clip = (s, n = 300) => (s == null ? null : String(s).slice(0, n));
 
 // Each action has a `plan` step (read what it needs, no changes) and an `apply` step (the change itself). Approved
-// requests run `apply` later from the approval screen, as the approving user.
+// requests run `apply` later from the approval screen, as the approving user. `ctx` carries the site's cloudId.
 export const ACTIONS = {
   'get-issue': {
     plan: async ({ issueKey }) => ({ issue: await getIssue(issueKey) }),
-    apply: async (_args, { issue }) => ({ change: null, message: JSON.stringify(issue) }),
+    apply: async (_args, { issue: { description, id, ...issue } }) => ({ change: null, message: JSON.stringify(issue) }),
   },
   'add-comment': {
     plan: async ({ issueKey }) => ({ issue: await getIssue(issueKey) }),
@@ -31,9 +32,13 @@ export const ACTIONS = {
     },
   },
   transition: {
-    plan: async ({ issueKey, to }) => {
+    plan: async ({ issueKey, to }, ctx) => {
       const [issue, target] = await Promise.all([getIssue(issueKey), findTransition(issueKey, to)]);
-      return { issue, target, targetCategory: target.category };
+      // Calling an issue done is the one claim worth checking against the evidence.
+      const evidence = target.category === 'done'
+        ? await evidenceReport({ cloudId: ctx?.cloudId, issueId: issue.id, description: issue.description })
+        : null;
+      return { issue, target, targetCategory: target.category, evidence };
     },
     apply: async ({ issueKey }, { issue, target }) => {
       await applyTransition(issueKey, target.id);
@@ -45,7 +50,7 @@ export const ACTIONS = {
 function tool(name) {
   const action = ACTIONS[name];
   return async (payload, context) => {
-    const { agentKey, contextToken, context: _ctx, ...args } = payload || {};
+    const { agentKey, contextToken, context: siteContext, ...args } = payload || {};
     args.issueKey = String(args.issueKey || '').trim().toUpperCase();
     const agent = await agentForKey(agentKey);
     const entry = {
@@ -65,19 +70,20 @@ function tool(name) {
       return 'Rejected: every change needs a short reason (the reason input).';
     }
     try {
-      const plan = await action.plan(args);
-      const verdict = evaluate(await getPolicy(), { tool: name, issue: plan.issue, targetCategory: plan.targetCategory });
+      const plan = await action.plan(args, { cloudId: siteContext?.cloudId });
+      const evidence = plan.evidence ? { verdict: plan.evidence.verdict, findings: plan.evidence.findings } : undefined;
+      const verdict = evaluate(await getPolicy(), { tool: name, issue: plan.issue, targetCategory: plan.targetCategory, evidence });
       if (verdict.action === 'block') {
-        await record({ ...entry, outcome: 'blocked', detail: verdict.rule });
+        await record({ ...entry, outcome: 'blocked', detail: verdict.rule, evidence });
         return `Refused by a site rule: ${verdict.rule}.`;
       }
       if (verdict.action === 'approve') {
-        const request = await createRequest({ tool: name, args, entry, rule: verdict.rule });
-        await record({ ...entry, outcome: 'pending', detail: verdict.rule, requestId: request.id });
+        const request = await createRequest({ tool: name, args, entry, rule: verdict.rule, evidence });
+        await record({ ...entry, outcome: 'pending', detail: verdict.rule, requestId: request.id, evidence });
         return `Waiting for a human: ${verdict.rule}. Request ${request.id} is in the Agent Ledger approval queue; nothing has changed yet.`;
       }
       const { change, message } = await action.apply(args, plan);
-      await record({ ...entry, outcome: 'done', change });
+      await record({ ...entry, outcome: 'done', change, evidence });
       return message;
     } catch (e) {
       await record({ ...entry, outcome: 'error', detail: clip(e.message) });

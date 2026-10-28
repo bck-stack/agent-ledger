@@ -40,14 +40,14 @@ resolver.define('savePolicy', async ({ payload }) => {
 resolver.define('decide', async ({ payload, context }) => {
   await requireAdmin();
   const request = await takeRequest(payload.id);
-  const decided = { ...request.entry, requestId: request.id, decidedBy: context.accountId };
+  const decided = { ...request.entry, requestId: request.id, decidedBy: context.accountId, evidence: request.evidence };
   if (!payload.approve) {
     await record({ ...decided, outcome: 'denied', detail: request.rule });
     return { ok: true };
   }
   try {
     const action = ACTIONS[request.tool];
-    const { change } = await action.apply(request.args, await action.plan(request.args));
+    const { change } = await action.apply(request.args, await action.plan(request.args, { cloudId: context.cloudId }));
     await record({ ...decided, outcome: 'done', detail: 'Approved', change });
   } catch (e) {
     await record({ ...decided, outcome: 'error', detail: String(e.message).slice(0, 300) });

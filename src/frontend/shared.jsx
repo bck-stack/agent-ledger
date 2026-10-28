@@ -1,5 +1,5 @@
 import React from 'react';
-import { Em, DynamicTable, Lozenge, User } from '@forge/react';
+import { Em, Text, Stack, DynamicTable, Lozenge, User } from '@forge/react';
 
 // Pieces shared by the Agent Ledger page and the issue panel.
 export const OUTCOME = { done: 'success', pending: 'inprogress', rejected: 'removed', blocked: 'removed', denied: 'removed', error: 'moved' };
@@ -17,8 +17,21 @@ export const AgentBadge = ({ agent }) => (agent
   ? <Lozenge appearance="success">{agent.name}</Lozenge>
   : <Lozenge appearance="removed">unverified</Lozenge>);
 
+const EVIDENCE = { pass: 'success', fail: 'removed', none: 'default' };
+
+/** The acceptance check behind a move to done: verdict plus the findings that explain it. */
+export const Evidence = ({ evidence }) => (evidence ? (
+  <Stack space="space.050">
+    <Lozenge appearance={EVIDENCE[evidence.verdict]}>{`evidence: ${evidence.verdict}`}</Lozenge>
+    {evidence.findings.map((f) => <Text key={f}>{f}</Text>)}
+  </Stack>
+) : null);
+
 export const Outcome = ({ entry }) => (
-  <Lozenge appearance={OUTCOME[entry.outcome] || 'default'}>{entry.outcome}{entry.detail ? `: ${entry.detail}` : ''}</Lozenge>
+  <Stack space="space.050">
+    <Lozenge appearance={OUTCOME[entry.outcome] || 'default'}>{entry.outcome}{entry.detail ? `: ${entry.detail}` : ''}</Lozenge>
+    {entry.evidence && <Lozenge appearance={EVIDENCE[entry.evidence.verdict]}>{`evidence: ${entry.evidence.verdict}`}</Lozenge>}
+  </Stack>
 );
 
 /** The ledger as a table. `compact` drops the issue column for the issue panel. */
