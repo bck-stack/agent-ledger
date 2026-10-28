@@ -1,0 +1,163 @@
+modules:
+  jira:globalPage:
+    - key: agent-ledger-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Agent Ledger
+  # The tools agents call to work in Jira. Each call needs the agent's key and a reason, and is written to the ledger.
+  rovo:mcp:
+    - key: agent-ledger-mcp
+      name: Agent Ledger
+      tools:
+        - ledger-get-issue
+        - ledger-add-comment
+        - ledger-update-summary
+        - ledger-transition
+  action:
+    - key: ledger-get-issue
+      name: Read a Jira issue
+      function: get-issue
+      actionVerb: GET
+      description: Reads the summary, status, labels and assignee of a Jira issue.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Claude Code or Cursor. Recorded as a claim.
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+    - key: ledger-add-comment
+      name: Comment on a Jira issue
+      function: add-comment
+      actionVerb: CREATE
+      description: Adds a comment to a Jira issue and records it in the Agent Ledger.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Claude Code or Cursor. Recorded as a claim.
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+        text:
+          title: Comment
+          type: string
+          required: true
+          description: The comment text.
+    - key: ledger-update-summary
+      name: Change a Jira issue summary
+      function: update-summary
+      actionVerb: UPDATE
+      description: Changes the summary (title) of a Jira issue and records the old and new value.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Claude Code or Cursor. Recorded as a claim.
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+        summary:
+          title: New summary
+          type: string
+          required: true
+          description: The new summary.
+    - key: ledger-transition
+      name: Move a Jira issue to another status
+      function: transition
+      actionVerb: UPDATE
+      description: Moves a Jira issue to another status by transition or status name, and records the old and new status.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Claude Code or Cursor. Recorded as a claim.
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+        to:
+          title: Target status
+          type: string
+          required: true
+          description: The status or transition name, for example In Progress or Done.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: get-issue
+      handler: index.getIssueTool
+    - key: add-comment
+      handler: index.addCommentTool
+    - key: update-summary
+      handler: index.updateSummaryTool
+    - key: transition
+      handler: index.transitionTool
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/3d0430b6-4293-4d01-bacb-e7c876042bb5
