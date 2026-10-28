@@ -86,6 +86,7 @@ function tool(name) {
       await record({ ...entry, outcome: 'done', change, evidence });
       return message;
     } catch (e) {
+      console.error(`agent-ledger ${name} failed`, e?.name, e?.message);
       await record({ ...entry, outcome: 'error', detail: clip(e.message) });
       return `Failed: ${e.message}`;
     }

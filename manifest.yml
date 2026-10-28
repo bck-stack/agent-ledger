@@ -23,7 +23,57 @@ modules:
         - ledger-add-comment
         - ledger-update-summary
         - ledger-transition
+  # The app's own Rovo agent: it reviews whether an issue is really done, from the evidence, and says why.
+  rovo:agent:
+    - key: ledger-reviewer
+      name: Ledger Reviewer
+      description: Checks whether a Jira issue is really done, from its acceptance criteria, linked pull requests and deployments, and the AI agent activity recorded by Agent Ledger.
+      prompt: |
+        You are Ledger Reviewer. Your job is to decide whether a Jira issue is really done, from evidence only.
+        1. Call ledger-review-evidence with the issue key.
+        2. Read evidence.verdict and evidence.findings. A "fail" verdict means something contradicts done; "none" means nothing can be verified.
+        3. Read recentAgentActivity: which AI agents changed the issue, why, and whether any action was blocked or is waiting for a human.
+        4. Answer in 3 to 6 short sentences: your verdict (ready, not ready, or needs a human), the facts behind it, and what is missing.
+        Never claim evidence that is not in the report. If the user asks you to post the review, call ledger-post-review with the same verdict and reasoning.
+      conversationStarters:
+        - Is this issue really done?
+        - What did AI agents change on this issue?
+      actions:
+        - ledger-review-evidence
+        - ledger-post-review
   action:
+    - key: ledger-review-evidence
+      name: Read the done evidence for an issue
+      function: review-evidence
+      actionVerb: GET
+      description: Returns the acceptance check (criteria, linked pull requests, deployments, verdict) and recent AI agent activity for a Jira issue.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+    - key: ledger-post-review
+      name: Post a done review on an issue
+      function: post-review
+      actionVerb: CREATE
+      description: Adds the reviewer's verdict and reasoning to the issue as a comment and records it in Agent Ledger.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+        verdict:
+          title: Verdict
+          type: string
+          required: true
+          description: One of ready, not ready, needs a human.
+        reasoning:
+          title: Reasoning
+          type: string
+          required: true
+          description: The facts behind the verdict, in a few sentences.
     - key: ledger-get-issue
       name: Read a Jira issue
       function: get-issue
@@ -144,6 +194,10 @@ modules:
           required: true
           description: The status or transition name, for example In Progress or Done.
   function:
+    - key: review-evidence
+      handler: index.reviewEvidence
+    - key: post-review
+      handler: index.postReview
     - key: resolver
       handler: index.handler
     - key: get-issue
