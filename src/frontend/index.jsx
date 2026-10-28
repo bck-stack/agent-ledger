@@ -39,7 +39,7 @@ const LedgerPanel = ({ entries }) => {
   return (
     <Stack space="space.200">
       <Inline space="space.400">
-        <Count n={entries.filter((e) => e.outcome === 'done').length} label="changes made" />
+        <Count n={entries.filter((e) => e.outcome === 'done' && e.change).length} label="changes made" />
         <Count n={entries.filter((e) => REFUSED.includes(e.outcome)).length} label="attempts refused" />
         <Count n={entries.filter((e) => e.outcome === 'pending').length} label="sent to a human" />
         <Count n={new Set(entries.filter((e) => e.agent).map((e) => e.agent.id)).size} label="verified agents" />

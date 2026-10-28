@@ -15,7 +15,9 @@ const EVIDENCE = { pass: ['Evidence holds', 'success'], fail: ['Evidence contrad
 
 export const time = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const cellsOf = (values) => values.map((content, i) => ({ key: String(i), content }));
-export const headOf = (names) => ({ cells: names.map((c) => ({ key: c, content: c })) });
+export const headOf = (names, widths = {}) => ({ cells: names.map((c) => ({ key: c, content: c, ...(widths[c] ? { width: widths[c] } : {}) })) });
+// Column widths in percent, so issue keys and short labels do not wrap.
+const WIDTHS = { When: 7, Agent: 14, 'For user': 11, Action: 8, Issue: 7, Change: 20, Reason: 13, Result: 20 };
 
 export function describeChange(c) {
   if (!c) return '';
@@ -64,7 +66,7 @@ export const LedgerTable = ({ entries, compact = false }) => (
     emptyView="No agent activity yet."
     head={headOf(compact
       ? ['When', 'Agent', 'For user', 'Action', 'Change', 'Reason', 'Result']
-      : ['When', 'Agent', 'For user', 'Action', 'Issue', 'Change', 'Reason', 'Result'])}
+      : ['When', 'Agent', 'For user', 'Action', 'Issue', 'Change', 'Reason', 'Result'], WIDTHS)}
     rows={entries.map((e) => ({
       key: e.id,
       cells: cellsOf([
