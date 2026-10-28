@@ -32,11 +32,22 @@ export async function setSummary(key, summary) {
   await jira(route`/rest/api/3/issue/${key}`, { method: 'PUT', body: { fields: { summary } } });
 }
 
-/** Moves the issue through the transition whose name or target status matches `to` (case-insensitive). */
+// Status names depend on the site's language and workflow ("Done" is "Tamam" on a Turkish site), so the usual English
+// words also match Jira's language-independent status categories.
+const CATEGORY = {
+  'to do': 'new', todo: 'new', open: 'new', backlog: 'new',
+  'in progress': 'indeterminate', doing: 'indeterminate', started: 'indeterminate',
+  done: 'done', closed: 'done', complete: 'done', completed: 'done', resolved: 'done',
+};
+
+/** Moves the issue through the transition whose name or target status matches `to` (case-insensitive), or else
+ * through the only transition into the matching status category. */
 export async function transition(key, to) {
   const { transitions } = await jira(route`/rest/api/3/issue/${key}/transitions`);
   const want = String(to).trim().toLowerCase();
-  const t = transitions.find((x) => x.name.toLowerCase() === want || x.to?.name?.toLowerCase() === want);
+  const byCategory = transitions.filter((x) => x.to?.statusCategory?.key === CATEGORY[want]);
+  const t = transitions.find((x) => x.name.toLowerCase() === want || x.to?.name?.toLowerCase() === want)
+    || (byCategory.length === 1 ? byCategory[0] : null);
   if (!t) throw Object.assign(new Error(`No transition to "${to}". Available: ${transitions.map((x) => x.to?.name || x.name).join(', ')}`), { status: 400 });
   await jira(route`/rest/api/3/issue/${key}/transitions`, { method: 'POST', body: { transition: { id: t.id } } });
   return t.to?.name || t.name;
