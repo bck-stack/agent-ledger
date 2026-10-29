@@ -36,6 +36,9 @@ export function evaluate(policy, { tool, issue, targetCategory, evidence }) {
   if (tool === 'transition' && targetCategory === 'done' && policy.doneNeedsEvidence && evidence?.verdict === 'fail') {
     return { action: 'block', rule: `The evidence does not support done: ${evidence.findings.join('; ')}` };
   }
+  if (tool === 'transition' && targetCategory === 'done' && policy.doneNeedsEvidence && evidence?.verdict === 'unknown') {
+    return { action: 'approve', rule: 'The evidence could not be read in full, so a human decides' };
+  }
   if (tool === 'transition' && targetCategory === 'done' && policy.doneNeedsApproval) {
     return { action: 'approve', rule: 'Moving an issue to done needs a human' };
   }

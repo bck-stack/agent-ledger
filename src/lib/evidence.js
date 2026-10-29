@@ -76,7 +76,8 @@ export async function evidenceReport({ cloudId, issueId, description }) {
   if (graphError) findings.push(`Teamwork Graph could not be read: ${graphError}`);
 
   const hasEvidence = checklist.length || pullRequests.length || deployments.length;
-  const verdict = failed ? 'fail' : hasEvidence ? 'pass' : 'none';
+  // Evidence that could not be read is not evidence that holds: a graph error leaves the verdict to a human.
+  const verdict = failed ? 'fail' : graphError ? 'unknown' : hasEvidence ? 'pass' : 'none';
   if (verdict === 'none') findings.push('No checklist, pull request or deployment is linked, so there is nothing to verify');
   return { verdict, findings, criteria, pullRequests, deployments };
 }

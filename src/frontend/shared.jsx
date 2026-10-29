@@ -11,7 +11,7 @@ export const OUTCOME = {
   error: ['Failed', 'moved'],
 };
 const ACTION = { 'get-issue': 'Read', 'add-comment': 'Comment', 'update-summary': 'Rename', transition: 'Change status', review: 'Review' };
-const EVIDENCE = { pass: ['Evidence holds', 'success'], fail: ['Evidence contradicts done', 'removed'], none: ['No evidence linked', 'default'] };
+const EVIDENCE = { pass: ['Evidence holds', 'success'], fail: ['Evidence contradicts done', 'removed'], none: ['No evidence linked', 'default'], unknown: ['Evidence incomplete', 'moved'] };
 
 export const time = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const cellsOf = (values) => values.map((content, i) => ({ key: String(i), content }));
