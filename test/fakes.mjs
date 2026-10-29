@@ -8,8 +8,10 @@ const query = () => {
   let max = 10;
   let from = 0;
   const q = {
+    // Like Forge storage, keys can only be queried by prefix.
     where: (_field, cond) => {
-      match = cond.prefix !== undefined ? (k) => k.startsWith(cond.prefix) : (k) => k >= cond.from && k <= cond.to;
+      if (cond.prefix === undefined) throw new Error('Provided request body is invalid');
+      match = (k) => k.startsWith(cond.prefix);
       return q;
     },
     limit: (n) => { max = n; return q; },

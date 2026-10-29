@@ -20,21 +20,34 @@ async function deleteKeys(keys) {
 }
 
 /**
+ * Key prefixes that together match every 13-digit string greater than `t`, oldest first. Forge storage only queries
+ * keys by prefix, so "after the cutoff" becomes at most 117 prefixes: t's first i digits plus a larger next digit.
+ */
+export function prefixesAfter(t) {
+  const out = [];
+  for (let i = 0; i < t.length; i++) {
+    for (let d = Number(t[i]) + 1; d <= 9; d++) out.push(t.slice(0, i) + d);
+  }
+  return out;
+}
+
+/**
  * Deletes ledger entries older than the retention period, with their issue panel copies. Keys hold an inverted
- * timestamp, so everything older than the cutoff sorts after it and one range scan finds it. `max` bounds one run;
- * the daily trigger picks up the rest the next day. Returns how many entries were deleted.
+ * timestamp, so everything older than the cutoff sorts after it. `max` bounds one run; the daily trigger picks up
+ * the rest the next day. Returns how many entries were deleted.
  */
 export async function purgeExpired(months, { now = new Date(), max = 2000 } = {}) {
-  const from = `ledger:${invertedTime(cutoff(months, now).getTime())}`;
   let deleted = 0;
-  while (deleted < max) {
-    const { results } = await kvs.query().where('key', WhereConditions.between(from, 'ledger:~')).limit(100).getMany();
-    if (!results.length) break;
-    await deleteKeys(results.flatMap(({ key, value }) => {
-      const [, t, id] = key.split(':');
-      return value.issueKey ? [key, `byissue:${value.issueKey}:${t}:${id}`] : [key];
-    }));
-    deleted += results.length;
+  for (const prefix of prefixesAfter(invertedTime(cutoff(months, now).getTime()))) {
+    while (deleted < max) {
+      const { results } = await kvs.query().where('key', WhereConditions.beginsWith(`ledger:${prefix}`)).limit(100).getMany();
+      if (!results.length) break;
+      await deleteKeys(results.flatMap(({ key, value }) => {
+        const [, t, id] = key.split(':');
+        return value.issueKey ? [key, `byissue:${value.issueKey}:${t}:${id}`] : [key];
+      }));
+      deleted += results.length;
+    }
   }
   return deleted;
 }

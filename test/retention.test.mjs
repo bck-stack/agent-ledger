@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { store, accounts } from './fakes.mjs';
 
 const { record, listForIssue } = await import('../src/lib/ledger.js');
-const { cutoff, purgeExpired, reportAccounts, toCsv, CLOSED } = await import('../src/lib/retention.js');
+const { cutoff, prefixesAfter, purgeExpired, reportAccounts, toCsv, CLOSED } = await import('../src/lib/retention.js');
 const { setPolicy } = await import('../src/lib/policy.js');
 
 const DAY = 86_400_000;
@@ -22,6 +22,14 @@ async function at(t, daysAgo, entry) {
 test('cutoff goes back whole calendar months', () => {
   assert.equal(cutoff(6, NOW).toISOString(), '2026-07-15T12:00:00.000Z');
   assert.equal(cutoff(84, NOW).toISOString(), '2020-01-15T12:00:00.000Z');
+});
+
+test('the prefixes match exactly the keys after the cutoff', () => {
+  const t = '8199999999123';
+  const after = (k) => prefixesAfter(t).some((p) => k.startsWith(p));
+  for (const k of ['8199999999124', '8200000000000', '9000000000000', '8199999999200']) assert.ok(after(k), k);
+  for (const k of ['8199999999123', '8199999999122', '8100000000000', '0000000000000']) assert.ok(!after(k), k);
+  assert.ok(prefixesAfter('0000000000000').length <= 117);
 });
 
 test('only entries older than the period go, with their issue panel copies', async (t) => {
