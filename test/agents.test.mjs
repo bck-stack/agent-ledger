@@ -52,3 +52,9 @@ test('project keys are read from the way Jira shows projects', () => {
   assert.deepEqual(projectKeys('PLAT (Platform Development), kan, PLAT'), ['PLAT', 'KAN']);
   assert.deepEqual(projectKeys(''), []);
 });
+
+test('issue keys are recognised, anything else is not', async () => {
+  const { isIssueKey } = await import('../src/lib/agents.js');
+  for (const k of ['PLAT-33510', 'kan-1', 'A1_B-7']) assert.equal(isIssueKey(k), true, k);
+  for (const k of ['PLAT', 'PLAT-', '-1', 'PLAT-1a', '', null, undefined]) assert.equal(isIssueKey(k), false, String(k));
+});

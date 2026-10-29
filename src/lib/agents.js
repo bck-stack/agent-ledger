@@ -12,6 +12,7 @@ const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boole
 
 // Admins type projects the way Jira shows them, e.g. "PLAT (Platform Development)"; only the leading key counts.
 export const projectKeys = (v) => [...new Set(list(v).map((s) => (/^[A-Za-z][A-Za-z0-9_]*/.exec(s)?.[0] || '').toUpperCase()).filter(Boolean))];
+export const isIssueKey = (k) => /^[A-Z][A-Z0-9_]*-\d+$/i.test(String(k || ''));
 
 export const ACTION_NAMES = ['get-issue', 'add-comment', 'update-summary', 'transition'];
 
