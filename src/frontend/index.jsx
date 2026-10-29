@@ -124,7 +124,7 @@ const ExportCsv = () => {
       </Inline>
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
       {page && <Text>{`${page.count} entries${page.nextCursor ? '; older ones follow with Next 500 entries' : ''}. Copy them into your own archive.`}</Text>}
-      {page && <CodeBlock language="text" text={page.csv} />}
+      {page && <CodeBlock language="text" text={page.csv} shouldWrapLongLines />}
     </Stack>
   );
 };
