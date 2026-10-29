@@ -94,7 +94,7 @@ modules:
           title: Client
           type: string
           required: false
-          description: The agent's own name for the app it runs in, e.g. Claude Code or Cursor. Recorded as a claim.
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
         issueKey:
           title: Issue key
           type: string
@@ -120,7 +120,7 @@ modules:
           title: Client
           type: string
           required: false
-          description: The agent's own name for the app it runs in, e.g. Claude Code or Cursor. Recorded as a claim.
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
         issueKey:
           title: Issue key
           type: string
@@ -151,7 +151,7 @@ modules:
           title: Client
           type: string
           required: false
-          description: The agent's own name for the app it runs in, e.g. Claude Code or Cursor. Recorded as a claim.
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
         issueKey:
           title: Issue key
           type: string
@@ -182,7 +182,7 @@ modules:
           title: Client
           type: string
           required: false
-          description: The agent's own name for the app it runs in, e.g. Claude Code or Cursor. Recorded as a claim.
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
         issueKey:
           title: Issue key
           type: string

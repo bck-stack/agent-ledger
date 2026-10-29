@@ -155,7 +155,7 @@ const AgentsPanel = ({ admin, agents, reload }) => {
         <Stack space="space.100">
           <Label labelFor="agent-name">New agent</Label>
           <Inline space="space.100">
-            <Textfield id="agent-name" placeholder="e.g. Claude Code (backend team)" value={name} onChange={(e) => setName(e.target.value)} />
+            <Textfield id="agent-name" placeholder="e.g. Coding agent (backend team)" value={name} onChange={(e) => setName(e.target.value)} />
             <Textfield id="agent-projects" placeholder="Projects, e.g. KAN, OPS (empty = all)" value={projects} onChange={(e) => setProjects(e.target.value)} />
           </Inline>
           <Inline space="space.200">
