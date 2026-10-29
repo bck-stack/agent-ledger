@@ -63,11 +63,15 @@ const LedgerPanel = ({ first, firstCursor }) => {
 };
 
 const ApprovalsPanel = ({ admin, pending, reload }) => {
+  const [error, setError] = useState(null);
   const decide = async (id, approve) => {
-    await invoke('decide', { id, approve });
+    setError(null);
+    try { await invoke('decide', { id, approve }); } catch (e) { setError(String(e.message || e)); }
     reload();
   };
   return (
+    <Stack space="space.200">
+    {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
     <DynamicTable
       emptyView="Nothing is waiting for a human."
       head={headOf(['Asked', 'For user', 'Agent', 'Issue', 'Request', 'Reason', 'Rule', 'Evidence', 'Decision'])}
@@ -91,16 +95,17 @@ const ApprovalsPanel = ({ admin, pending, reload }) => {
         ]),
       }))}
     />
+    </Stack>
   );
 };
 
 const RulesPanel = ({ admin, policy, reload }) => {
   const [draft, setDraft] = useState(policy);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(null);
   const save = async () => {
-    await invoke('savePolicy', draft);
-    setSaved(true);
-    reload();
+    setError(null);
+    try { await invoke('savePolicy', draft); setSaved(true); reload(); } catch (e) { setError(String(e.message || e)); }
   };
   const toggle = (k) => { setSaved(false); setDraft({ ...draft, [k]: !draft[k] }); };
   return (
@@ -124,6 +129,7 @@ const RulesPanel = ({ admin, policy, reload }) => {
       </Stack>
       {admin ? <Button appearance="primary" onClick={save}>Save rules</Button> : <Text>Only Jira admins can change the rules.</Text>}
       {saved && <SectionMessage appearance="success"><Text>Rules saved. They apply to the next agent action.</Text></SectionMessage>}
+      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
     </Stack>
   );
 };
