@@ -58,3 +58,11 @@ test('issue keys are recognised, anything else is not', async () => {
   for (const k of ['PLAT-33510', 'kan-1', 'A1_B-7']) assert.equal(isIssueKey(k), true, k);
   for (const k of ['PLAT', 'PLAT-', '-1', 'PLAT-1a', '', null, undefined]) assert.equal(isIssueKey(k), false, String(k));
 });
+
+test('the agents list shows clean project keys, also for agents saved before the cleanup', async () => {
+  const { listAgents } = await import('../src/lib/agents.js');
+  await (await import('./fakes.mjs')).kvs.set('agent:old', { id: 'old', name: 'Old', createdAt: '2026-10-29', projects: ['PLAT (PLATFORM DEVELOPMENT)'], keyHash: 'h' });
+  const [agent] = await listAgents();
+  assert.deepEqual(agent.projects, ['PLAT']);
+  assert.equal(agent.keyHash, undefined);
+});

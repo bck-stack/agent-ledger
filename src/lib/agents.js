@@ -57,7 +57,9 @@ export async function revokeAgent(id) {
 
 export async function listAgents() {
   const { results } = await kvs.query().where('key', WhereConditions.beginsWith('agent:')).limit(100).getMany();
-  return results.map(({ value: { keyHash, ...a } }) => a).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Agents registered before project keys were cleaned up may hold "PLAT (Platform Development)"; show the key.
+  return results.map(({ value: { keyHash, ...a } }) => ({ ...a, projects: projectKeys((a.projects || []).join(',')) }))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 /** Returns the registered, not revoked agent that owns this key, or null. */
