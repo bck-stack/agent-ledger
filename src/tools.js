@@ -65,7 +65,7 @@ function tool(name) {
       await record({ ...entry, outcome: 'rejected', detail: agentKey ? 'Unknown or revoked agent key' : 'No agent key' });
       return 'Rejected: this agent is not registered. Ask a Jira admin to register it in Agent Ledger and pass its key as agentKey.';
     }
-    if (!/^[A-Z][A-Z0-9_]*-d+$/i.test(entry.issueKey || '')) {
+    if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(entry.issueKey || '')) {
       await record({ ...entry, outcome: 'rejected', detail: 'No valid issue key' });
       return 'Rejected: issueKey must be a Jira issue key such as PLAT-123.';
     }
