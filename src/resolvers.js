@@ -1,9 +1,9 @@
 import Resolver from '@forge/resolver';
-import { registerAgent, revokeAgent, rotateKey, listAgents } from './lib/agents';
+import { registerAgent, revokeAgent, rotateKey, listAgents, projectKeys } from './lib/agents';
 import { listLedger, listForIssue, record } from './lib/ledger';
 import { getPolicy, setPolicy } from './lib/policy';
 import { listPending, takeRequest } from './lib/approvals';
-import { isJiraAdmin } from './lib/jira';
+import { isJiraAdmin, checkProjects } from './lib/jira';
 import { ACTIONS } from './tools';
 
 // Backend for the Agent Ledger page and the issue panel. Reading is open to anyone who can open them; managing agents,

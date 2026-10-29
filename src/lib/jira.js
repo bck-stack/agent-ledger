@@ -60,6 +60,14 @@ export async function applyTransition(key, transitionId) {
 }
 
 /** True when the current user is a Jira administrator (only they may register or revoke agents). */
+/** Throws for the first key that is not a Jira project this user can see, so a typo cannot lock an agent out. */
+export async function checkProjects(keys) {
+  for (const key of keys) {
+    try { await jira(route`/rest/api/3/project/${key}`); }
+    catch (e) { if (e.status === 404) throw new Error(`No Jira project with key ${key}.`); throw e; }
+  }
+}
+
 export async function isJiraAdmin() {
   const d = await jira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
   return Boolean(d?.permissions?.ADMINISTER?.havePermission);

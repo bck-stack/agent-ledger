@@ -10,6 +10,9 @@ const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const newKey = () => KEY_PREFIX + randomBytes(24).toString('base64url');
 const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
+// Admins type projects the way Jira shows them, e.g. "PLAT (Platform Development)"; only the leading key counts.
+export const projectKeys = (v) => [...new Set(list(v).map((s) => (/^[A-Za-z][A-Za-z0-9_]*/.exec(s)?.[0] || '').toUpperCase()).filter(Boolean))];
+
 export const ACTION_NAMES = ['get-issue', 'add-comment', 'update-summary', 'transition'];
 
 async function issueKey(agent) {
@@ -25,7 +28,7 @@ export async function registerAgent({ name, createdBy, projects, actions }) {
   if (!clean) throw new Error('Agent name is required.');
   const agent = {
     id: randomUUID(), name: clean, createdBy, createdAt: new Date().toISOString(), revoked: false,
-    projects: list(projects).map((p) => p.toUpperCase()),
+    projects: projectKeys(projects),
     actions: (actions || []).filter((a) => ACTION_NAMES.includes(a)),
     boundTo: null, lastUsedAt: null, uses: 0,
   };
@@ -76,8 +79,9 @@ export async function authorize(agent, { accountId, action, projectKey }) {
   if (agent.boundTo && accountId && agent.boundTo !== accountId) {
     return { ok: false, reason: 'This agent key is bound to another Jira user' };
   }
-  if (agent.projects?.length && !agent.projects.includes(projectKey)) {
-    return { ok: false, reason: `This agent may only work in ${agent.projects.join(', ')}` };
+  const projects = projectKeys((agent.projects || []).join(','));
+  if (projects.length && !projects.includes(projectKey)) {
+    return { ok: false, reason: `This agent may only work in ${projects.join(', ')}` };
   }
   if (agent.actions?.length && !agent.actions.includes(action)) {
     return { ok: false, reason: `This agent may not ${action}` };
