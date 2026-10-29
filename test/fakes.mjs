@@ -46,8 +46,9 @@ mock.module('@forge/kvs', {
   namedExports: { kvs, WhereConditions: { beginsWith: (prefix) => ({ prefix }), between: (from, to) => ({ from, to }) } },
 });
 mock.module('@forge/api', {
-  defaultExport: { asUser: () => ({ requestTeamworkGraph: async () => ({ json: async () => graph.response }), requestJira: async () => ({ ok: true, text: async () => '{}' }) }) },
+  defaultExport: { asUser: () => ({ requestTeamworkGraph: async (_q, vars) => { graph.lastVariables = vars; return { json: async () => graph.response }; }, requestJira: async () => ({ ok: true, text: async () => '{}' }) }) },
   namedExports: {
+    getAppContext: () => ({ installation: { contexts: [{ cloudId: 'site-cloud-id' }] } }),
     privacy: {
       reportPersonalData: async (list) => {
         accounts.reported = list;

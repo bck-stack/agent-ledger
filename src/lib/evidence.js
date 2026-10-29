@@ -1,4 +1,4 @@
-import api from '@forge/api';
+import api, { getAppContext } from '@forge/api';
 
 // The acceptance check: before an agent may call an issue done, collect the evidence and say plainly whether it holds
 // up. No model is involved, so the verdict cannot be talked into anything: it is ticked criteria, merged pull
@@ -16,6 +16,11 @@ export function criteriaFromDescription(adf) {
   };
   walk(adf);
   return items.filter((i) => i.text);
+}
+
+// Rovo actions do not always pass the site in their payload; the installation always knows it.
+function siteCloudId() {
+  try { return getAppContext().installation?.contexts?.find((c) => c.cloudId)?.cloudId; } catch { return undefined; }
 }
 
 const LINKED = `query offera_doneEvidence($id: ID!) {
@@ -51,7 +56,8 @@ async function linkedWork(cloudId, issueId) {
  */
 export async function evidenceReport({ cloudId, issueId, description }) {
   const criteria = criteriaFromDescription(description);
-  const { pullRequests, deployments, graphError } = await linkedWork(cloudId, issueId);
+  const { pullRequests, deployments, graphError } = await linkedWork(cloudId || siteCloudId(), issueId);
+  if (graphError) console.warn('agent-ledger evidence: Teamwork Graph error', graphError);
   const findings = [];
   let failed = false;
 

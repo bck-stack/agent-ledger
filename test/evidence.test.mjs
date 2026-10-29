@@ -53,3 +53,9 @@ test('a failed latest deployment contradicts done', async () => {
   graph.response = { data: { prs: { edges: [] }, deployments: { edges: [{ node: { displayName: 'prod', state: 'FAILED' } }] } } };
   assert.equal((await report(doc(task('a', true)))).verdict, 'fail');
 });
+
+test('without a cloudId in the call, the graph is asked about the installation site', async () => {
+  graph.response = { data: {} };
+  await evidenceReport({ issueId: '42', description: null });
+  assert.equal(graph.lastVariables.id, 'ari:cloud:jira:site-cloud-id:issue/42');
+});

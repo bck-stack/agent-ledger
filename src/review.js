@@ -12,6 +12,7 @@ export async function reviewEvidence(payload) {
   const issueKey = String(payload?.issueKey || '').trim().toUpperCase();
   const issue = await getIssue(issueKey);
   const evidence = await evidenceReport({ cloudId: payload?.context?.cloudId, issueId: issue.id, description: issue.description });
+  console.log(`agent-ledger review ${issueKey}: cloudId in call ${Boolean(payload?.context?.cloudId)}, verdict ${evidence.verdict}, ${evidence.pullRequests.length} pull request(s)`);
   const activity = (await listForIssue(issueKey, 10)).entries.map((e) => ({
     at: e.at, agent: e.agent?.name || 'unverified', action: e.tool, outcome: e.outcome, reason: e.reason, detail: e.detail,
   }));
