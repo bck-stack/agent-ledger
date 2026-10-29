@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 // Entries are stored under an inverted timestamp so a plain key scan returns the newest first. Each entry is also
 // written under its issue key, so the issue panel can list one issue's history without scanning everything.
-const invertedTime = () => String(9_999_999_999_999 - Date.now()).padStart(13, '0');
+export const invertedTime = (ms = Date.now()) => String(9_999_999_999_999 - ms).padStart(13, '0');
 
 export async function record(entry) {
   const id = randomUUID();

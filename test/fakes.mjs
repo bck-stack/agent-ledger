@@ -4,15 +4,18 @@ import { mock } from 'node:test';
 export const store = new Map();
 
 const query = () => {
-  let prefix = '';
+  let match = () => true;
   let max = 10;
   let from = 0;
   const q = {
-    where: (_field, cond) => { prefix = cond.prefix; return q; },
+    where: (_field, cond) => {
+      match = cond.prefix !== undefined ? (k) => k.startsWith(cond.prefix) : (k) => k >= cond.from && k <= cond.to;
+      return q;
+    },
     limit: (n) => { max = n; return q; },
     cursor: (c) => { from = Number(c); return q; },
     getMany: async () => {
-      const keys = [...store.keys()].filter((k) => k.startsWith(prefix)).sort();
+      const keys = [...store.keys()].filter(match).sort();
       const page = keys.slice(from, from + max);
       const next = from + max < keys.length ? String(from + max) : undefined;
       return { results: page.map((key) => ({ key, value: store.get(key) })), nextCursor: next };
@@ -25,15 +28,30 @@ export const kvs = {
   get: async (k) => store.get(k),
   set: async (k, v) => { store.set(k, structuredClone(v)); },
   delete: async (k) => { store.delete(k); },
+  batchDelete: async (items) => {
+    if (items.length > 25) throw new Error('batchDelete takes at most 25 keys');
+    items.forEach(({ key }) => store.delete(key));
+    return { successfulKeys: items, failedKeys: [] };
+  },
   query,
 };
 
 export const graph = { response: { data: {} } };
+// Account ids the fake personal data reporting API says are closed; `reported` keeps what it was sent.
+export const accounts = { closed: new Set(), reported: [] };
 
 mock.module('@forge/kvs', {
-  namedExports: { kvs, WhereConditions: { beginsWith: (prefix) => ({ prefix }) } },
+  namedExports: { kvs, WhereConditions: { beginsWith: (prefix) => ({ prefix }), between: (from, to) => ({ from, to }) } },
 });
 mock.module('@forge/api', {
   defaultExport: { asUser: () => ({ requestTeamworkGraph: async () => ({ json: async () => graph.response }), requestJira: async () => ({ ok: true, text: async () => '{}' }) }) },
-  namedExports: { route: (s, ...v) => s.reduce((a, p, i) => a + p + (i < v.length ? encodeURIComponent(v[i]) : ''), '') },
+  namedExports: {
+    privacy: {
+      reportPersonalData: async (list) => {
+        accounts.reported = list;
+        return list.filter((a) => accounts.closed.has(a.accountId)).map((a) => ({ accountId: a.accountId, status: 'closed' }));
+      },
+    },
+    route: (s, ...v) => s.reduce((a, p, i) => a + p + (i < v.length ? encodeURIComponent(v[i]) : ''), ''),
+  },
 });

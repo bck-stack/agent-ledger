@@ -13,6 +13,15 @@ export const OUTCOME = {
 const ACTION = { 'get-issue': 'Read', 'add-comment': 'Comment', 'update-summary': 'Rename', transition: 'Change status', review: 'Review' };
 const EVIDENCE = { pass: ['Evidence holds', 'success'], fail: ['Evidence contradicts done', 'removed'], none: ['No evidence linked', 'default'], unknown: ['Evidence incomplete', 'moved'] };
 
+// The marker that replaces the id of a closed Atlassian account (CLOSED in src/lib/retention.js).
+const CLOSED = 'closed-account';
+
+/** A Jira user, or a plain note when the account was closed and its id removed. */
+export const Person = ({ accountId }) => {
+  if (!accountId) return <Text>-</Text>;
+  return accountId === CLOSED ? <Em>Closed account</Em> : <User accountId={accountId} />;
+};
+
 export const time = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const cellsOf = (values) => values.map((content, i) => ({ key: String(i), content }));
 export const headOf = (names, widths = {}) => ({ cells: names.map((c) => ({ key: c, content: c, ...(widths[c] ? { width: widths[c] } : {}) })) });
@@ -54,7 +63,7 @@ export const Outcome = ({ entry }) => {
         <Lozenge appearance={appearance}>{label}</Lozenge>
         {entry.evidence && <Lozenge appearance={EVIDENCE[entry.evidence.verdict][1]}>{EVIDENCE[entry.evidence.verdict][0]}</Lozenge>}
       </Inline>
-      {entry.decidedBy && <Inline space="space.050"><Text>{entry.outcome === 'denied' ? 'Denied by' : 'Approved by'}</Text><User accountId={entry.decidedBy} /></Inline>}
+      {entry.decidedBy && <Inline space="space.050"><Text>{entry.outcome === 'denied' ? 'Denied by' : 'Approved by'}</Text><Person accountId={entry.decidedBy} /></Inline>}
       {entry.detail && entry.detail !== 'Approved' && <Text>{entry.detail}</Text>}
     </Stack>
   );
@@ -72,7 +81,7 @@ export const LedgerTable = ({ entries, compact = false }) => (
       cells: cellsOf([
         time(e.at),
         <AgentCell entry={e} />,
-        e.accountId ? <User accountId={e.accountId} /> : '-',
+        <Person accountId={e.accountId} />,
         ACTION[e.tool] || e.tool,
         ...(compact ? [] : [e.issueKey ? <Link href={`/browse/${e.issueKey}`}>{e.issueKey}</Link> : '-']),
         describeChange(e.change),

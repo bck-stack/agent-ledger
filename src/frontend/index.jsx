@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Text, Stack, Inline, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label, Toggle, Checkbox,
-  SectionMessage, CodeBlock, Lozenge, User, Spinner, Select, Strong,
+  SectionMessage, CodeBlock, Lozenge, Spinner, Select, Strong,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { LedgerTable, AgentBadge, Evidence, cellsOf, headOf, time } from './shared';
+import { LedgerTable, AgentBadge, Evidence, Person, cellsOf, headOf, time } from './shared';
 
 // Atlassian's MCP endpoint for this app; agents connect here and see the Agent Ledger tools.
 const MCP_URL = 'https://mcp.atlassian.com/forge/3d0430b6-4293-4d01-bacb-e7c876042bb5';
@@ -79,7 +79,7 @@ const ApprovalsPanel = ({ admin, pending, reload }) => {
         key: p.id,
         cells: cellsOf([
           time(p.createdAt),
-          p.entry.accountId ? <User accountId={p.entry.accountId} /> : '-',
+          <Person accountId={p.entry.accountId} />,
           <AgentBadge agent={p.entry.agent} />,
           p.entry.issueKey,
           describeRequest(p),
@@ -95,6 +95,36 @@ const ApprovalsPanel = ({ admin, pending, reload }) => {
         ]),
       }))}
     />
+    </Stack>
+  );
+};
+
+const RETENTION = [
+  { label: '6 months', value: 6 },
+  { label: '1 year', value: 12 },
+  { label: '2 years', value: 24 },
+  { label: '7 years', value: 84 },
+];
+
+// The ledger as CSV in a copyable block, 500 entries at a time, newest first.
+const ExportCsv = () => {
+  const [page, setPage] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const load = async (cursor) => {
+    setError(null); setLoading(true);
+    try { setPage(await invoke('exportCsv', { cursor })); } catch (e) { setError(String(e.message || e)); }
+    setLoading(false);
+  };
+  return (
+    <Stack space="space.100">
+      <Inline space="space.100">
+        <Button onClick={() => load()} isDisabled={loading}>Export ledger as CSV</Button>
+        {page?.nextCursor && <Button onClick={() => load(page.nextCursor)} isDisabled={loading}>Next 500 entries</Button>}
+      </Inline>
+      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      {page && <Text>{`${page.count} entries${page.nextCursor ? '; older ones follow with Next 500 entries' : ''}. Copy them into your own archive.`}</Text>}
+      {page && <CodeBlock language="text" text={page.csv} />}
     </Stack>
   );
 };
@@ -127,9 +157,17 @@ const RulesPanel = ({ admin, policy, reload }) => {
         <Textfield id="protected-label" value={draft.protectedLabel} isDisabled={!admin}
           onChange={(e) => { setSaved(false); setDraft({ ...draft, protectedLabel: e.target.value }); }} />
       </Stack>
+      <Stack space="space.050">
+        <Label labelFor="retention">Keep ledger entries for</Label>
+        <Select inputId="retention" options={RETENTION} isDisabled={!admin}
+          value={RETENTION.find((o) => o.value === draft.retentionMonths)}
+          onChange={(o) => { setSaved(false); setDraft({ ...draft, retentionMonths: o.value }); }} />
+        <Text>Older entries are deleted every day. If you need them longer, export them first. When an Atlassian account is closed, it is removed from the ledger within a week; the record of what the agent did stays.</Text>
+      </Stack>
       {admin ? <Button appearance="primary" onClick={save}>Save rules</Button> : <Text>Only Jira admins can change the rules.</Text>}
       {saved && <SectionMessage appearance="success"><Text>Rules saved. They apply to the next agent action.</Text></SectionMessage>}
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      {admin && <ExportCsv />}
     </Stack>
   );
 };
@@ -200,7 +238,7 @@ const AgentsPanel = ({ admin, agents, reload }) => {
           cells: cellsOf([
             a.name,
             scopeOf(a),
-            a.boundTo ? <User accountId={a.boundTo} /> : 'first user to use it',
+            a.boundTo ? <Person accountId={a.boundTo} /> : 'first user to use it',
             a.lastUsedAt ? `${time(a.lastUsedAt)} (${a.uses} calls)` : 'never',
             `...${a.keyHint}`,
             a.revoked ? <Lozenge appearance="removed">revoked</Lozenge> : <Lozenge appearance="success">active</Lozenge>,

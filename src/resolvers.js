@@ -4,6 +4,7 @@ import { listLedger, listForIssue, record } from './lib/ledger';
 import { getPolicy, setPolicy } from './lib/policy';
 import { listPending, takeRequest } from './lib/approvals';
 import { isJiraAdmin, checkProjects } from './lib/jira';
+import { toCsv } from './lib/retention';
 import { ACTIONS } from './tools';
 
 // Backend for the Agent Ledger page and the issue panel. Reading is open to anyone who can open them; managing agents,
@@ -62,6 +63,19 @@ resolver.define('decide', async ({ payload, context }) => {
 
 // Older ledger entries, 50 at a time, for the "Show older entries" button.
 resolver.define('ledgerPage', async ({ payload }) => listLedger({ limit: 50, cursor: payload?.cursor }));
+
+// The ledger as CSV, 500 entries per call, for admins who keep records longer than the retention period.
+resolver.define('exportCsv', async ({ payload }) => {
+  await requireAdmin();
+  const entries = [];
+  let cursor = payload?.cursor;
+  do {
+    const page = await listLedger({ limit: 100, cursor });
+    entries.push(...page.entries);
+    cursor = page.nextCursor;
+  } while (cursor && entries.length < 500);
+  return { csv: toCsv(entries), count: entries.length, nextCursor: cursor };
+});
 
 resolver.define('issueActivity', async ({ context }) => {
   const key = context.extension?.issue?.key;

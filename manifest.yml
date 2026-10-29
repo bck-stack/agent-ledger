@@ -194,7 +194,22 @@ modules:
           type: string
           required: true
           description: The status or transition name, for example In Progress or Done.
+  # The customer's retention period is applied every day; stored account ids are reported to Atlassian every week
+  # and closed accounts are anonymised.
+  scheduledTrigger:
+    - key: ledger-retention
+      function: retention
+      interval: day
+    - key: personal-data-report
+      function: privacy-report
+      interval: week
   function:
+    - key: retention
+      handler: index.retentionTrigger
+      timeoutSeconds: 300
+    - key: privacy-report
+      handler: index.privacyTrigger
+      timeoutSeconds: 600
     - key: review-evidence
       handler: index.reviewEvidence
     - key: post-review

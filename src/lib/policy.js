@@ -6,7 +6,11 @@ const DEFAULTS = {
   doneNeedsApproval: true, // moving an issue to a done status waits for a human
   summaryNeedsApproval: false, // renaming an issue waits for a human
   protectedLabel: 'prod', // agents may not change issues with this label ('' turns it off)
+  retentionMonths: 12, // ledger entries older than this are deleted every day
 };
+
+// The customer decides how long the ledger keeps entries; longer keeping belongs in their own archive (CSV export).
+export const RETENTION_MONTHS = [6, 12, 24, 84];
 
 export async function getPolicy() {
   return { ...DEFAULTS, ...((await kvs.get('policy:config')) || {}) };
@@ -18,6 +22,7 @@ export async function setPolicy(input) {
     doneNeedsApproval: Boolean(input.doneNeedsApproval),
     summaryNeedsApproval: Boolean(input.summaryNeedsApproval),
     protectedLabel: String(input.protectedLabel || '').trim().slice(0, 60),
+    retentionMonths: RETENTION_MONTHS.includes(Number(input.retentionMonths)) ? Number(input.retentionMonths) : DEFAULTS.retentionMonths,
   };
   await kvs.set('policy:config', policy);
   return policy;

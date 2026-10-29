@@ -57,7 +57,9 @@ For the pull request part the site needs a source code integration such as GitHu
 
 ## Data and permissions
 
-The app stores, in Forge storage on the customer's site: registered agents (name, scope, key hash, bound Jira account ID, last use), ledger entries (agent, Jira account ID, issue key, reason, change, outcome, evidence summary), waiting requests and the site's rules. Scopes: read and write Jira work, read Jira users, app storage, and Teamwork Graph reads for issues and external pull requests. Nothing leaves Atlassian.
+The app stores, in Forge storage on the customer's site: registered agents (name, scope, key hash, bound Jira account ID, last use), ledger entries (agent, Jira account ID, issue key, reason, change, outcome, evidence summary), waiting requests and the site's rules. Scopes: read and write Jira work, read Jira users, app storage, and Teamwork Graph reads for issues, external pull requests and deployments. Nothing leaves Atlassian.
+
+Retention: the customer is the controller of this data and picks the period under Rules (6 months, 1 year by default, 2 years or 7 years). A daily scheduled job deletes ledger entries older than that, with their issue panel copies. Admins can export the ledger as CSV under Rules to keep records longer in their own archive. A weekly scheduled job reports the stored Atlassian account IDs through the personal data reporting API; when Atlassian says an account is closed, its ID is replaced with `closed-account` in ledger entries, agents and waiting requests, so the record of what an agent did stays without the person.
 
 ## Development
 
