@@ -12,7 +12,7 @@ export async function reviewEvidence(payload) {
   const issueKey = String(payload?.issueKey || '').trim().toUpperCase();
   const issue = await getIssue(issueKey);
   const evidence = await evidenceReport({ cloudId: payload?.context?.cloudId, issueId: issue.id, description: issue.description });
-  const activity = (await listForIssue(issueKey, 10)).map((e) => ({
+  const activity = (await listForIssue(issueKey, 10)).entries.map((e) => ({
     at: e.at, agent: e.agent?.name || 'unverified', action: e.tool, outcome: e.outcome, reason: e.reason, detail: e.detail,
   }));
   return JSON.stringify({ issue: { key: issue.key, summary: issue.summary, status: issue.status }, evidence, recentAgentActivity: activity });

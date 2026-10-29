@@ -21,7 +21,8 @@ export async function listLedger({ limit = 50, cursor } = {}) {
   return { entries: results.map((r) => r.value), nextCursor };
 }
 
+/** The newest entries for one issue; `more` says older ones exist beyond `limit`. */
 export async function listForIssue(issueKey, limit = 20) {
-  const { results } = await kvs.query().where('key', WhereConditions.beginsWith(`byissue:${issueKey}:`)).limit(limit).getMany();
-  return results.map((r) => r.value);
+  const { results, nextCursor } = await kvs.query().where('key', WhereConditions.beginsWith(`byissue:${issueKey}:`)).limit(limit).getMany();
+  return { entries: results.map((r) => r.value), more: Boolean(nextCursor) };
 }

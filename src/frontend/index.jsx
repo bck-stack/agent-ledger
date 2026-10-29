@@ -32,8 +32,18 @@ const Count = ({ n, label }) => (
   </Stack>
 );
 
-const LedgerPanel = ({ entries }) => {
+const LedgerPanel = ({ first, firstCursor }) => {
   const [filter, setFilter] = useState(FILTERS[0]);
+  const [entries, setEntries] = useState(first);
+  const [cursor, setCursor] = useState(firstCursor);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => { setEntries(first); setCursor(firstCursor); }, [first, firstCursor]);
+  const older = async () => {
+    setLoading(true);
+    const page = await invoke('ledgerPage', { cursor }).finally(() => setLoading(false));
+    setEntries((e) => [...e, ...page.entries]);
+    setCursor(page.nextCursor);
+  };
   const shown = entries.filter((e) => filter.value === 'all'
     || (filter.value === 'refused' ? REFUSED.includes(e.outcome) : e.outcome === filter.value));
   return (
@@ -46,6 +56,8 @@ const LedgerPanel = ({ entries }) => {
       </Inline>
       <Select inputId="ledger-filter" options={FILTERS} value={filter} onChange={(v) => setFilter(v)} />
       <LedgerTable entries={shown} />
+      {cursor && <Text>{`The counts above cover the ${entries.length} newest entries.`}</Text>}
+      {cursor && <Button onClick={older} isDisabled={loading}>Show older entries</Button>}
     </Stack>
   );
 };
@@ -215,7 +227,7 @@ const App = () => {
           <Tab>Rules</Tab>
           <Tab>Agents</Tab>
         </TabList>
-        <TabPanel><LedgerPanel entries={data.entries} /></TabPanel>
+        <TabPanel><LedgerPanel first={data.entries} firstCursor={data.nextCursor} /></TabPanel>
         <TabPanel><ApprovalsPanel admin={data.admin} pending={data.pending} reload={reload} /></TabPanel>
         <TabPanel><RulesPanel admin={data.admin} policy={data.policy} reload={reload} /></TabPanel>
         <TabPanel><AgentsPanel admin={data.admin} agents={data.agents} reload={reload} /></TabPanel>

@@ -60,9 +60,12 @@ resolver.define('decide', async ({ payload, context }) => {
   return { ok: true };
 });
 
+// Older ledger entries, 50 at a time, for the "Show older entries" button.
+resolver.define('ledgerPage', async ({ payload }) => listLedger({ limit: 50, cursor: payload?.cursor }));
+
 resolver.define('issueActivity', async ({ context }) => {
   const key = context.extension?.issue?.key;
-  return { issueKey: key, entries: key ? await listForIssue(key) : [] };
+  return { issueKey: key, ...(key ? await listForIssue(key) : { entries: [], more: false }) };
 });
 
 export const handler = resolver.getDefinitions();
