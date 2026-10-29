@@ -6,6 +6,7 @@ modules:
         function: resolver
       render: native
       title: Agent Ledger
+      icon: resource:icons;icon.svg
   jira:issuePanel:
     - key: agent-ledger-issue-panel
       resource: panel
@@ -13,7 +14,7 @@ modules:
         function: resolver
       render: native
       title: Agent activity
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:icons;icon.svg
   # The tools agents call to work in Jira. Each call needs the agent's key and a reason, and is written to the ledger.
   rovo:mcp:
     - key: agent-ledger-mcp
@@ -213,6 +214,8 @@ resources:
     path: src/frontend/index.jsx
   - key: panel
     path: src/frontend/panel.jsx
+  - key: icons
+    path: assets
 permissions:
   scopes:
     - read:jira-work
