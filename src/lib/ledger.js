@@ -1,5 +1,6 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { randomUUID } from 'node:crypto';
+import { noteAccounts } from './accounts.js';
 
 // Entries are stored under an inverted timestamp so a plain key scan returns the newest first. Each entry is also
 // written under its issue key, so the issue panel can list one issue's history without scanning everything.
@@ -11,6 +12,7 @@ export async function record(entry) {
   const t = invertedTime();
   await kvs.set(`ledger:${t}:${id}`, full);
   if (full.issueKey) await kvs.set(`byissue:${full.issueKey}:${t}:${id}`, full);
+  await noteAccounts([full.accountId, full.decidedBy], full.at);
   return full;
 }
 

@@ -1,5 +1,6 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { noteAccounts } from './accounts.js';
 
 // Each agent gets its own key, shown to the admin once. Only the key's sha256 is stored, so a leaked storage dump
 // cannot be used to act as an agent. An agent proves who it is by sending its key with every tool call.
@@ -35,6 +36,7 @@ export async function registerAgent({ name, createdBy, projects, actions }) {
   };
   const { key, keyHash, keyHint } = await issueKey(agent);
   await kvs.set(`agent:${agent.id}`, { ...agent, keyHash, keyHint });
+  await noteAccounts([createdBy], agent.createdAt, 'a');
   return { agent: { ...agent, keyHint }, key };
 }
 
@@ -89,8 +91,10 @@ export async function authorize(agent, { accountId, action, projectKey }) {
   if (agent.actions?.length && !agent.actions.includes(action)) {
     return { ok: false, reason: `This agent may not ${action}` };
   }
+  const lastUsedAt = new Date().toISOString();
   await kvs.set(`agent:${agent.id}`, {
-    ...agent, boundTo: agent.boundTo || accountId || null, lastUsedAt: new Date().toISOString(), uses: (agent.uses || 0) + 1,
+    ...agent, boundTo: agent.boundTo || accountId || null, lastUsedAt, uses: (agent.uses || 0) + 1,
   });
+  if (!agent.boundTo && accountId) await noteAccounts([accountId], lastUsedAt, 'a');
   return { ok: true };
 }

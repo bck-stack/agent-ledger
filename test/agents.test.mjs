@@ -66,3 +66,9 @@ test('the agents list shows clean project keys, also for agents saved before the
   assert.deepEqual(agent.projects, ['PLAT']);
   assert.equal(agent.keyHash, undefined);
 });
+
+test('registering an agent and binding its key add both people to the account index', async () => {
+  const { agent } = await registerAgent({ name: 'Indexed agent', createdBy: 'admin-1', projects: '', actions: [] });
+  await authorize(agent, { accountId: 'dev-1', action: 'get-issue', projectKey: 'PLAT' });
+  assert.ok(store.has('acct:a:admin-1') && store.has('acct:a:dev-1'));
+});

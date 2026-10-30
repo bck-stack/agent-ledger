@@ -63,11 +63,11 @@ async function scan(prefix, fn) {
   } while (cursor);
 }
 
-// Where each kind of record keeps an account id, with the time it was last seen there.
+// Where each kind of record keeps an account id, with the time it was last seen there and its index kind.
 const ACCOUNTS = {
-  'ledger:': (e) => [[e.accountId, e.at], [e.decidedBy, e.at]],
-  'agent:': (a) => [[a.createdBy, a.lastUsedAt || a.createdAt], [a.boundTo, a.lastUsedAt || a.createdAt]],
-  'pending:': (p) => [[p.entry?.accountId, p.createdAt]],
+  'ledger:': (e) => [[e.accountId, e.at, 'l'], [e.decidedBy, e.at, 'l']],
+  'agent:': (a) => [[a.createdBy, a.lastUsedAt || a.createdAt, 'a'], [a.boundTo, a.lastUsedAt || a.createdAt, 'a']],
+  'pending:': (p) => [[p.entry?.accountId, p.createdAt, 'l']],
 };
 
 /** The record with every closed account id replaced, or null when it holds none. */
@@ -79,28 +79,56 @@ export function scrub(value, closed) {
   return JSON.stringify(out) === JSON.stringify(value) ? null : out;
 }
 
-/**
- * Reports every stored account id to Atlassian's personal data reporting API (weekly, its default cycle) and
- * anonymises the accounts it says are closed. Returns { reported, closed }.
- */
-export async function reportAccounts() {
-  const seen = new Map();
+async function readIndex() {
+  const index = [];
+  await scan('acct:', ({ key, value }) => {
+    const [, kind, id] = key.split(':');
+    index.push({ key, kind, id, at: value?.at });
+  });
+  return index;
+}
+
+// Installations from before the index existed: build it once from the records themselves.
+async function rebuildIndex() {
+  const latest = new Map();
   for (const [prefix, idsOf] of Object.entries(ACCOUNTS)) {
     await scan(prefix, ({ value }) => {
-      for (const [id, at] of idsOf(value)) {
-        if (id && id !== CLOSED && at && !(seen.get(id) >= at)) seen.set(id, at);
+      for (const [id, at, kind] of idsOf(value)) {
+        const key = `acct:${kind}:${id}`;
+        if (id && id !== CLOSED && at && !(latest.get(key) >= at)) latest.set(key, at);
       }
     });
+  }
+  for (const [key, at] of latest) await kvs.set(key, { at });
+  return readIndex();
+}
+
+/**
+ * Reports the stored account ids to Atlassian's personal data reporting API (weekly, its default cycle) and
+ * anonymises the accounts it says are closed. Reads the account index, not the ledger; ledger appearances older
+ * than the retention period are dropped from the index, because those entries have been deleted.
+ * Returns { reported, closed }.
+ */
+export async function reportAccounts({ months, now = new Date() } = {}) {
+  let index = await readIndex();
+  if (!index.length) index = await rebuildIndex();
+  const cut = months ? cutoff(months, now).toISOString() : null;
+  const seen = new Map();
+  for (const { key, kind, id, at } of index) {
+    if (kind === 'l' && cut && at < cut) { await kvs.delete(key); continue; }
+    if (at && !(seen.get(id) >= at)) seen.set(id, at);
   }
   const updates = await privacy.reportPersonalData([...seen].map(([accountId, updatedAt]) => ({ accountId, updatedAt })));
   const closed = new Set(updates.filter((u) => u.status === 'closed').map((u) => u.accountId));
   if (closed.size) {
+    // Rare: only a closed account makes the job read the records themselves.
     for (const prefix of ['ledger:', 'byissue:', 'agent:', 'pending:']) {
       await scan(prefix, async ({ key, value }) => {
         const clean = scrub(value, closed);
         if (clean) await kvs.set(key, clean);
       });
     }
+    await deleteKeys(index.filter((x) => closed.has(x.id)).map((x) => x.key));
   }
   return { reported: seen.size, closed: closed.size };
 }

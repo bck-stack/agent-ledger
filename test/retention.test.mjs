@@ -89,3 +89,26 @@ test('CSV quotes commas, quotes and line breaks and flattens the change', () => 
   assert.equal(csv[1], '2027-01-01T00:00:00.000Z,Coding agent,a1,,,update-summary,PLAT-1,done,"summary: Old -> New, ""better""","line one');
   assert.equal(csv[2], 'line two",,,,');
 });
+
+test('the weekly report reads the account index, not the ledger', async (t) => {
+  await at(t, 5, { accountId: 'carol', issueKey: 'PLAT-4' });
+  store.set('ledger:9999999999999:stray', { accountId: 'not-indexed', at: NOW.toISOString() });
+  await reportAccounts({ months: 12, now: NOW });
+  assert.deepEqual(accounts.reported.map((a) => a.accountId), ['carol']);
+});
+
+test('an installation without an index builds it once from its records', async () => {
+  store.set('ledger:1:x', { accountId: 'dave', at: '2027-01-10T00:00:00.000Z' });
+  store.set('agent:a2', { id: 'a2', createdBy: 'erin', createdAt: '2026-12-01T00:00:00.000Z' });
+  assert.deepEqual(await reportAccounts({ months: 12, now: NOW }), { reported: 2, closed: 0 });
+  assert.ok(store.has('acct:l:dave') && store.has('acct:a:erin'));
+});
+
+test('ledger appearances older than the retention period leave the index; agent owners stay', async () => {
+  store.set('acct:l:old', { at: '2025-06-01T00:00:00.000Z' });
+  store.set('acct:a:owner', { at: '2025-06-01T00:00:00.000Z' });
+  store.set('acct:l:recent', { at: '2027-01-01T00:00:00.000Z' });
+  await reportAccounts({ months: 12, now: NOW });
+  assert.deepEqual(accounts.reported.map((a) => a.accountId).sort(), ['owner', 'recent']);
+  assert.ok(!store.has('acct:l:old'));
+});

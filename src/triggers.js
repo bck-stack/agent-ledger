@@ -9,6 +9,7 @@ export async function retentionTrigger() {
 }
 
 export async function privacyTrigger() {
-  const { reported, closed } = await reportAccounts();
+  const { retentionMonths } = await getPolicy();
+  const { reported, closed } = await reportAccounts({ months: retentionMonths });
   console.log(`agent-ledger privacy: ${reported} accounts reported, ${closed} closed and anonymised`);
 }
