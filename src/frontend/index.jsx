@@ -6,9 +6,6 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import { LedgerTable, AgentBadge, Evidence, Person, cellsOf, headOf, time } from './shared';
 
-// Atlassian's MCP endpoint for this app; agents connect here and see the Agent Ledger tools.
-const MCP_URL = 'https://mcp.atlassian.com/forge/3d0430b6-4293-4d01-bacb-e7c876042bb5';
-
 // What the agent asked for, in one line, for the approval queue.
 function describeRequest({ tool, args }) {
   if (tool === 'transition') return `move to "${args.to}"`;
@@ -179,15 +176,15 @@ const scopeOf = (a) => [
   a.actions?.length ? `may: ${a.actions.map((x) => ACTION_LABELS[x] || x).join(', ')}` : 'all actions',
 ].join(' / ');
 
-const ConnectHelp = () => (
+const ConnectHelp = ({ mcpUrl }) => (
   <SectionMessage appearance="information" title="Connect an agent">
     <Text>1. Register the agent below and copy its key. 2. A site admin turns on this app's tools under Atlassian Administration, Connected apps, Agent Ledger, Tools. 3. Add the MCP server to the agent's client and sign in with Atlassian:</Text>
-    <CodeBlock language="text" text={MCP_URL} />
+    <CodeBlock language="text" text={mcpUrl} />
     <Text>4. Tell the agent to pass agentKey and a one-line reason on every Agent Ledger tool call, for example in its project instructions.</Text>
   </SectionMessage>
 );
 
-const AgentsPanel = ({ admin, agents, reload }) => {
+const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
   const [name, setName] = useState('');
   const [projects, setProjects] = useState('');
   const [actions, setActions] = useState([]);
@@ -206,7 +203,7 @@ const AgentsPanel = ({ admin, agents, reload }) => {
   const toggleAction = (a) => setActions(actions.includes(a) ? actions.filter((x) => x !== a) : [...actions, a]);
   return (
     <Stack space="space.200">
-      <ConnectHelp />
+      <ConnectHelp mcpUrl={mcpUrl} />
       {admin ? (
         <Stack space="space.100">
           <Label labelFor="agent-name">New agent</Label>
@@ -274,7 +271,7 @@ const App = () => {
         <TabPanel><LedgerPanel first={data.entries} firstCursor={data.nextCursor} /></TabPanel>
         <TabPanel><ApprovalsPanel admin={data.admin} pending={data.pending} reload={reload} /></TabPanel>
         <TabPanel><RulesPanel admin={data.admin} policy={data.policy} reload={reload} /></TabPanel>
-        <TabPanel><AgentsPanel admin={data.admin} agents={data.agents} reload={reload} /></TabPanel>
+        <TabPanel><AgentsPanel admin={data.admin} agents={data.agents} mcpUrl={data.mcpUrl} reload={reload} /></TabPanel>
       </Tabs>
     </Stack>
   );

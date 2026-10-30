@@ -1,4 +1,5 @@
 import Resolver from '@forge/resolver';
+import { getAppContext } from '@forge/api';
 import { registerAgent, revokeAgent, rotateKey, listAgents, projectKeys } from './lib/agents';
 import { listLedger, listForIssue, record } from './lib/ledger';
 import { getPolicy, setPolicy } from './lib/policy';
@@ -15,9 +16,12 @@ const requireAdmin = async () => {
   if (!(await isJiraAdmin())) throw new Error('Only Jira admins can do this.');
 };
 
+// Atlassian's MCP endpoint for this app. Built from the running app's id, so a copy of the app shows its own address.
+const mcpUrl = () => `https://mcp.atlassian.com/forge/${getAppContext().appAri.appId}`;
+
 resolver.define('overview', async () => {
   const [admin, agents, ledger, pending, policy] = await Promise.all([isJiraAdmin(), listAgents(), listLedger({ limit: 50 }), listPending(), getPolicy()]);
-  return { admin, agents, pending, policy, ...ledger };
+  return { admin, agents, pending, policy, mcpUrl: mcpUrl(), ...ledger };
 });
 
 resolver.define('registerAgent', async ({ payload, context }) => {
