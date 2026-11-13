@@ -82,8 +82,9 @@ export function scrub(value, closed) {
 async function readIndex() {
   const index = [];
   await scan('acct:', ({ key, value }) => {
-    const [, kind, id] = key.split(':');
-    index.push({ key, kind, id, at: value?.at });
+    // Atlassian account ids contain colons (712020:dbecd3f2-…), so the id is everything after acct:<kind>:.
+    const [, kind, ...rest] = key.split(':');
+    index.push({ key, kind, id: rest.join(':'), at: value?.at });
   });
   return index;
 }
@@ -118,7 +119,15 @@ export async function reportAccounts({ months, now = new Date() } = {}) {
     if (kind === 'l' && cut && at < cut) { await kvs.delete(key); continue; }
     if (at && !(seen.get(id) >= at)) seen.set(id, at);
   }
-  const updates = await privacy.reportPersonalData([...seen].map(([accountId, updatedAt]) => ({ accountId, updatedAt })));
+  let updates;
+  try {
+    updates = await privacy.reportPersonalData([...seen].map(([accountId, updatedAt]) => ({ accountId, updatedAt })));
+  } catch (e) {
+    // @forge/api rejects with the HTTP response itself when Atlassian refuses the report; make it a readable error.
+    if (e instanceof Error) throw e;
+    const body = await Promise.resolve(e?.text?.()).catch(() => '');
+    throw new Error(`personal data report refused: HTTP ${e?.status ?? '?'} ${String(body ?? '').slice(0, 300)}`);
+  }
   const closed = new Set(updates.filter((u) => u.status === 'closed').map((u) => u.accountId));
   if (closed.size) {
     // Rare: only a closed account makes the job read the records themselves.

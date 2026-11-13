@@ -9,7 +9,7 @@ const { setPolicy } = await import('../src/lib/policy.js');
 const DAY = 86_400_000;
 const NOW = new Date('2027-01-15T12:00:00Z');
 
-beforeEach(() => { store.clear(); accounts.closed = new Set(); accounts.reported = []; });
+beforeEach(() => { store.clear(); accounts.closed = new Set(); accounts.reported = []; accounts.refuse = null; });
 
 // Records one entry as if it were written `daysAgo` days before NOW.
 async function at(t, daysAgo, entry) {
@@ -111,4 +111,22 @@ test('ledger appearances older than the retention period leave the index; agent 
   await reportAccounts({ months: 12, now: NOW });
   assert.deepEqual(accounts.reported.map((a) => a.accountId).sort(), ['owner', 'recent']);
   assert.ok(!store.has('acct:l:old'));
+});
+
+test('real Atlassian account ids, which contain colons, are reported whole', async (t) => {
+  const user = '712020:dbecd3f2-b310-4e0d-b467-af1cf1ac7cdb', other = '557058:f58131cb-b67d-43c7-b30d-6b58d40bd077', old = '5b10a2844c20165700ede21g';
+  await at(t, 2, { accountId: user, decidedBy: other, issueKey: 'PLAT-9' });
+  store.set('agent:a9', { id: 'a9', createdBy: old, createdAt: '2027-01-01T00:00:00.000Z' });
+  store.set(`acct:a:${old}`, { at: '2027-01-01T00:00:00.000Z' });
+  assert.deepEqual(await reportAccounts(), { reported: 3, closed: 0 });
+  assert.deepEqual(accounts.reported.map((a) => a.accountId).sort(), [old, other, user].sort());
+  accounts.closed = new Set([user]);
+  assert.deepEqual(await reportAccounts(), { reported: 3, closed: 1 });
+  assert.ok(!JSON.stringify([...store.entries()]).includes(user));
+});
+
+test('a refused report fails with the status and body Atlassian sent', async (t) => {
+  await at(t, 1, { accountId: '712020:abc', issueKey: 'PLAT-9' });
+  accounts.refuse = { status: 400, body: 'invalid accountId' };
+  await assert.rejects(reportAccounts(), /personal data report refused: HTTP 400 .*invalid accountId/);
 });

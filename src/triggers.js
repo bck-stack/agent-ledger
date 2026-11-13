@@ -10,6 +10,13 @@ export async function retentionTrigger() {
 
 export async function privacyTrigger() {
   const { retentionMonths } = await getPolicy();
-  const { reported, closed } = await reportAccounts({ months: retentionMonths });
+  let result;
+  try {
+    result = await reportAccounts({ months: retentionMonths });
+  } catch (e) {
+    console.error(`agent-ledger privacy: report failed: ${String(e?.message ?? e).slice(0, 400)}`);
+    throw e;
+  }
+  const { reported, closed } = result;
   console.log(`agent-ledger privacy: ${reported} accounts reported, ${closed} closed and anonymised`);
 }

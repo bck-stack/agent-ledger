@@ -40,7 +40,8 @@ export const kvs = {
 
 export const graph = { response: { data: {} } };
 // Account ids the fake personal data reporting API says are closed; `reported` keeps what it was sent.
-export const accounts = { closed: new Set(), reported: [] };
+// `refuse` makes it answer like Atlassian refusing a report: @forge/api rejects with the response itself, not an Error.
+export const accounts = { closed: new Set(), reported: [], refuse: null };
 
 mock.module('@forge/kvs', {
   namedExports: { kvs, WhereConditions: { beginsWith: (prefix) => ({ prefix }), between: (from, to) => ({ from, to }) } },
@@ -51,6 +52,7 @@ mock.module('@forge/api', {
     getAppContext: () => ({ installation: { contexts: [{ cloudId: 'site-cloud-id' }] } }),
     privacy: {
       reportPersonalData: async (list) => {
+        if (accounts.refuse) return Promise.reject({ status: accounts.refuse.status, text: async () => accounts.refuse.body });
         accounts.reported = list;
         return list.filter((a) => accounts.closed.has(a.accountId)).map((a) => ({ accountId: a.accountId, status: 'closed' }));
       },
