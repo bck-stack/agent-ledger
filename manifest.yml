@@ -240,6 +240,7 @@ permissions:
     - read:graph:issue:jira
     - read:graph:pull-request:external
     - read:graph:deployment:external
+    - report:personal-data
 app:
   runtime:
     name: nodejs24.x
