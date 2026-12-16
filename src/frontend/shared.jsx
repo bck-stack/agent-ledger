@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Text, Em, Stack, Inline, DynamicTable, Lozenge, User, Link, Button, Textfield } from '@forge/react';
+import { Text, Em, Stack, Inline, Box, DynamicTable, Lozenge, User, Link, Button, Textfield } from '@forge/react';
 import { formatTime, clipAtWord, describeChange, isRevertible } from '../lib/format';
 import { cellsOf } from './cells';
 
@@ -47,6 +47,12 @@ export const Person = ({ accountId }) => {
   if (!accountId) return <Text>-</Text>;
   return accountId === CLOSED ? <Em>Closed account</Em> : <User accountId={accountId} />;
 };
+
+/**
+ * A text in a row or a tight list. Jira's page gives a paragraph that follows another one a top margin, which pushes it
+ * out of line with its neighbours; a box of its own keeps it level.
+ */
+export const Line = ({ children }) => <Box><Text>{children}</Text></Box>;
 
 /** What went wrong, without the wrapper Forge puts around errors a resolver throws. */
 export const errorText = (e) => String(e?.message || e).replace(/^There was an error invoking the function\s*-\s*/, '');
@@ -134,7 +140,7 @@ const ChangeCell = ({ change }) => {
 export const Evidence = ({ evidence }) => (evidence ? (
   <Stack space="space.050" alignInline="start">
     <Lozenge appearance={EVIDENCE[evidence.verdict][1]}>{EVIDENCE[evidence.verdict][0]}</Lozenge>
-    {evidence.findings.map((f) => <Text key={f}>{f}</Text>)}
+    {evidence.findings.map((f) => <Line key={f}>{f}</Line>)}
   </Stack>
 ) : null);
 
@@ -158,7 +164,7 @@ export const Outcome = ({ entry, canRevert = false, reverting = false, onRevert 
         <Lozenge appearance={appearance}>{label}</Lozenge>
         {entry.evidence && <Lozenge appearance={EVIDENCE[entry.evidence.verdict][1]}>{EVIDENCE[entry.evidence.verdict][0]}</Lozenge>}
       </Inline>
-      {entry.decidedBy && <Inline space="space.050"><Text>{actorLabel}</Text><Person accountId={entry.decidedBy} /></Inline>}
+      {entry.decidedBy && <Inline space="space.050" alignBlock="center" shouldWrap><Text>{actorLabel}</Text><Person accountId={entry.decidedBy} /></Inline>}
       {entry.detail && entry.detail !== 'Approved' && <ClippedText text={entry.detail} max={100} empty="" />}
       {canRevert && onRevert && (
         <Button appearance="subtle" isDisabled={reverting} onClick={() => onRevert(entry)}>

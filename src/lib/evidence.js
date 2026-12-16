@@ -81,10 +81,13 @@ export async function evidenceReport({ cloudId, issueId, description }) {
   if (pullRequests.length) {
     const unmerged = pullRequests.filter((p) => p.status === 'OPEN' || p.status === 'DRAFT');
     const merged = pullRequests.filter((p) => p.status === 'MERGED');
-    if (unmerged.length) { failed = true; findings.push(`Pull request still open: ${unmerged.map((p) => p.title).join(', ')}`); }
-    if (!merged.length) { failed = true; findings.push('No linked pull request is merged'); }
+    // The Development data gives one state for all linked pull requests; OPEN does not say whether another one is merged.
+    const unsure = unmerged.some((p) => p.fromJira);
+    if (unsure) { failed = true; findings.push("A linked pull request is still open, according to Jira's Development data"); }
+    else if (unmerged.length) { failed = true; findings.push(`Pull request still open: ${unmerged.map((p) => p.title).join(', ')}`); }
+    if (!merged.length && !unsure) { failed = true; findings.push('No linked pull request is merged'); }
     else if (merged.some((p) => p.fromJira)) findings.push("Linked pull requests merged, according to Jira's Development data");
-    else findings.push(`${merged.length} linked pull request(s) merged`);
+    else if (merged.length) findings.push(`${merged.length} linked pull request(s) merged`);
   }
   if (deployments.length) {
     const latest = deployments[0];

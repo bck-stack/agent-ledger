@@ -195,7 +195,7 @@ export async function loadIssueActivity({ issueKey, cloudId }) {
     };
   }
 
-  return { issueKey, admin, canApprove, canRevert, pending, readiness, ...activity };
+  return { issueKey, admin, canApprove, canRevert, approverRole: policy.approverRole, pending, readiness, ...activity };
 }
 
 /**

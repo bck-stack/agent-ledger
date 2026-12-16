@@ -82,6 +82,7 @@ test('a pull request the graph returns empty is judged by the state in the Devel
   jiraMock.handler = development('{pullrequest={dataType=pullrequest, state=OPEN, stateCount=1}, json={"cachedValue":{}}}');
   const open = await report(doc(task('a', true)));
   assert.equal(open.verdict, 'fail');
+  assert.deepEqual(open.findings.slice(1), ["A linked pull request is still open, according to Jira's Development data"]);
   assert.equal(readinessSummary(open).prText, 'still open');
 });
 

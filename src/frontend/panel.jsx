@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Text, Strong, Spinner, Stack, Inline, Lozenge, SectionMessage, Button,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { LedgerTable, AgentBadge, Person, describeChange, describeRequest, errorText, time } from './shared';
+import { LedgerTable, AgentBadge, Person, Line, describeChange, describeRequest, errorText, time } from './shared';
 
 const READINESS_APPEARANCE = {
   READY: 'success',
@@ -21,13 +21,13 @@ const ReadinessCard = ({ readiness }) => {
       <Stack space="space.100">
         <Inline space="space.200" alignBlock="center" shouldWrap>
           <Lozenge appearance={READINESS_APPEARANCE[readiness.status] || 'default'}>{readiness.status}</Lozenge>
-          <Text><Strong>Criteria:</Strong>{` ${readiness.criteriaText}`}</Text>
-          <Text><Strong>PRs:</Strong>{` ${readiness.prText}`}</Text>
-          <Text><Strong>Deployment:</Strong>{` ${readiness.deployText}`}</Text>
+          <Line><Strong>Criteria:</Strong>{` ${readiness.criteriaText}`}</Line>
+          <Line><Strong>PRs:</Strong>{` ${readiness.prText}`}</Line>
+          <Line><Strong>Deployment:</Strong>{` ${readiness.deployText}`}</Line>
         </Inline>
         {readiness.findings?.length > 0 && (
           <Stack space="space.025">
-            {readiness.findings.map((f) => <Text key={f}>{`• ${f}`}</Text>)}
+            {readiness.findings.map((f) => <Line key={f}>{`• ${f}`}</Line>)}
           </Stack>
         )}
       </Stack>
@@ -89,7 +89,7 @@ const Panel = () => {
           <Stack space="space.050">
             <Text>{`${outsideEntries.length} change(s) to status or acceptance criteria were made directly in Jira (outside MCP) on this agent-worked issue.`}</Text>
             {outsideEntries.slice(0, 3).map((e) => (
-              <Text key={e.id}>{`${time(e.at)} — ${describeChange(e.change)}`}</Text>
+              <Line key={e.id}>{`${time(e.at)} — ${describeChange(e.change)}`}</Line>
             ))}
           </Stack>
         </SectionMessage>
@@ -104,22 +104,22 @@ const Panel = () => {
               <Stack key={p.id} space="space.050">
                 <Inline space="space.100" alignBlock="center">
                   <AgentBadge agent={p.entry.agent} />
-                  <Text><Strong>{describeRequest(p)}</Strong></Text>
-                  <Text>{`(${time(p.createdAt)})`}</Text>
+                  <Line><Strong>{describeRequest(p)}</Strong></Line>
+                  <Line>{time(p.createdAt)}</Line>
                 </Inline>
-                <Inline space="space.050">
-                  <Text>For</Text>
+                <Inline space="space.050" alignBlock="center">
+                  <Line>For</Line>
                   <Person accountId={p.entry.accountId} />
-                  <Text>{`— ${p.entry.reason || 'No reason'}`}</Text>
                 </Inline>
-                <Text>{`Rule: ${p.rule}`}</Text>
+                <Line>{`Reason: ${p.entry.reason || 'none given'}`}</Line>
+                <Line>{`Rule: ${p.rule}`}</Line>
                 {(data.canApprove ?? data.admin) ? (
                   <Inline space="space.100">
                     <Button appearance="primary" isDisabled={busyId === p.id} onClick={() => decide(p.id, true)}>Approve</Button>
                     <Button appearance="subtle" isDisabled={busyId === p.id} onClick={() => decide(p.id, false)}>Deny</Button>
                   </Inline>
                 ) : (
-                  <Text>Waiting for a project reviewer or Jira admin to decide.</Text>
+                  <Line>{data.approverRole === 'project' ? 'Waiting for a project reviewer or admin to decide.' : 'Waiting for a Jira admin to decide.'}</Line>
                 )}
               </Stack>
             ))}
