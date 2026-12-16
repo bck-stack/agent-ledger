@@ -124,7 +124,8 @@ export function summarizeLedger(entries) {
     if (e.agent?.id) agentIds.add(e.agent.id);
     if (e.decidedBy && e.outcome === 'done') approvedDecisions++;
     if (e.decidedBy && e.outcome === 'denied') deniedDecisions++;
-    if ((e.outcome === 'blocked' || e.outcome === 'pending' || e.outcome === 'denied') && e.detail && e.detail !== 'Approved') {
+    // A denied request already counted when it was held, so only the hold and an outright refusal trigger a rule.
+    if ((e.outcome === 'pending' || (e.outcome === 'blocked' && !e.decidedBy)) && e.detail) {
       const category = classifyRule(e.detail);
       if (category) ruleCounts.set(category, (ruleCounts.get(category) || 0) + 1);
     }

@@ -304,7 +304,7 @@ export async function decideRequest({ id, approve, accountId, cloudId }) {
   const request = await takeRequest(id);
   const decided = { ...request.entry, requestId: request.id, decidedBy: accountId, evidence: request.evidence };
   if (!approve) {
-    await record({ ...decided, outcome: 'denied', detail: request.rule });
+    await record({ ...decided, outcome: 'denied', detail: request.effect ? `${request.rule}: ${request.effect}` : request.rule });
     return { ok: true };
   }
   try {

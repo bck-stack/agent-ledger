@@ -153,3 +153,15 @@ test('what the browser bundles import never reaches a backend package', () => {
   ['index.jsx', 'panel.jsx'].forEach((f) => visit(fileURLToPath(new URL(`../src/frontend/${f}`, import.meta.url))));
   assert.ok([...seen].some((f) => f.endsWith('format.js')));
 });
+
+test('a request that was held and then denied triggers its rule once', () => {
+  const rule = 'Changing acceptance criteria needs a human';
+  const s = summarizeLedger([
+    { outcome: 'denied', decidedBy: 'u1', detail: rule },
+    { outcome: 'pending', detail: `${rule}: ticks "Add tests"` },
+    { outcome: 'blocked', detail: 'The evidence does not support done: No linked pull request is merged' },
+    { outcome: 'blocked', detail: 'The evidence does not support done: No linked pull request is merged' },
+  ]);
+  assert.equal(s.topRule, 'Done evidence failed');
+  assert.equal(s.topRuleCount, 2);
+});

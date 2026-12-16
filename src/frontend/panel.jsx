@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Text, Strong, Spinner, Stack, Inline, Lozenge, SectionMessage, Button,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, view } from '@forge/bridge';
 import { LedgerTable, AgentBadge, Person, Line, describeChange, describeRequest, errorText, time } from './shared';
 
 const READINESS_APPEARANCE = {
@@ -45,6 +45,9 @@ const Panel = () => {
   const reload = () => invoke('issueActivity').then(setData).catch((e) => setData({ error: errorText(e) }));
   useEffect(() => { reload(); }, []);
 
+  // The issue around the panel still shows the old status or labels until Jira reloads it.
+  const refreshIssue = () => view.refresh().catch(() => {});
+
   const decide = async (id, approve) => {
     setActionError(null);
     setBusyId(id);
@@ -54,6 +57,7 @@ const Panel = () => {
         setActionError(res.detail || 'The request could not be applied.');
       }
       await reload();
+      if (approve && res?.ok !== false) await refreshIssue();
     } catch (e) {
       setActionError(errorText(e));
     } finally {
@@ -67,6 +71,7 @@ const Panel = () => {
     try {
       await invoke('revertEntry', { entryId: entry.id, issueKey: entry.issueKey });
       await reload();
+      await refreshIssue();
     } catch (e) {
       setActionError(errorText(e));
     } finally {
@@ -104,13 +109,11 @@ const Panel = () => {
               <Stack key={p.id} space="space.050">
                 <Inline space="space.100" alignBlock="center">
                   <AgentBadge agent={p.entry.agent} />
-                  <Line><Strong>{describeRequest(p)}</Strong></Line>
+                  <Line>for</Line>
+                  <Person accountId={p.entry.accountId} />
                   <Line>{time(p.createdAt)}</Line>
                 </Inline>
-                <Inline space="space.050" alignBlock="center">
-                  <Line>For</Line>
-                  <Person accountId={p.entry.accountId} />
-                </Inline>
+                <Line><Strong>{describeRequest(p)}</Strong></Line>
                 <Line>{`Reason: ${p.entry.reason || 'none given'}`}</Line>
                 <Line>{`Rule: ${p.rule}`}</Line>
                 {(data.canApprove ?? data.admin) ? (
