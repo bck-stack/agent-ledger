@@ -502,10 +502,18 @@ const scopeOf = (a) => [
   a.actions?.length ? `may: ${a.actions.map((x) => ACTION_LABELS[x] || x).join(', ')}` : 'all actions',
 ].join(' / ');
 
+// Atlassian's MCP server refuses a first request that names its method but not its protocol version, which is what
+// mcp-remote sends by default, so the version goes along as a header.
+const clientConfig = (mcpUrl) => JSON.stringify({
+  mcpServers: {
+    'agent-ledger': { command: 'npx', args: ['-y', 'mcp-remote', mcpUrl, '--header', 'MCP-Protocol-Version:2025-11-25'] },
+  },
+}, null, 2);
+
 const ConnectHelp = ({ mcpUrl }) => (
   <SectionMessage appearance="information" title="Connect an agent">
-    <Text>1. Register the agent below and copy its key. 2. A site admin turns on this app's tools under Atlassian Administration, Connected apps, Agent Ledger, Tools. 3. Add the MCP server to the agent's client and sign in with Atlassian:</Text>
-    <CodeBlock language="text" text={mcpUrl} />
+    <Text>1. Register the agent below and copy its key. 2. A site admin turns on this app's tools under Atlassian Administration, Connected apps, Agent Ledger, Tools. 3. Add this MCP server to the agent's client (VS Code calls the outer key "servers") and sign in with Atlassian:</Text>
+    <CodeBlock language="json" text={clientConfig(mcpUrl)} />
     <Text>4. Tell the agent to pass agentKey and a one-line reason on every Agent Ledger tool call, for example in its project instructions.</Text>
   </SectionMessage>
 );

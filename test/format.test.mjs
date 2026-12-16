@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import './fakes.mjs';
 
 const {
@@ -129,4 +131,20 @@ test('lostAsPlainText names what plain text cannot carry', () => {
   assert.deepEqual(lostAsPlainText(doc({ type: 'bulletList', content: [item(p, { type: 'bulletList', content: [item(p)] })] })), ['nested lists']);
   assert.deepEqual(lostAsPlainText(doc({ type: 'somethingNew' })), ['other formatting']);
   assert.deepEqual(lostAsPlainText(null), []);
+});
+
+test('what the browser bundles import never reaches a backend package', () => {
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const [, spec] of readFileSync(file, 'utf8').matchAll(/from '([^']+)'/g)) {
+      assert.ok(!/^(node:|@forge\/(api|kvs|resolver))/.test(spec), `${file} imports ${spec}`);
+      if (!spec.startsWith('.')) continue;
+      const path = fileURLToPath(new URL(spec, pathToFileURL(file)));
+      visit(existsSync(path) ? path : ['.js', '.jsx'].map((x) => path + x).find(existsSync));
+    }
+  };
+  ['index.jsx', 'panel.jsx'].forEach((f) => visit(fileURLToPath(new URL(`../src/frontend/${f}`, import.meta.url))));
+  assert.ok([...seen].some((f) => f.endsWith('format.js')));
 });

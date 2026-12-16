@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { graph } from './fakes.mjs';
 
-const { criteriaFromDescription, evidenceReport } = await import('../src/lib/evidence.js');
+const { evidenceReport } = await import('../src/lib/evidence.js');
+const { criteriaFromDescription } = await import('../src/lib/format.js');
 
 const task = (text, done) => ({ type: 'taskItem', attrs: { state: done ? 'DONE' : 'TODO' }, content: [{ type: 'text', text }] });
 const doc = (...items) => ({ type: 'doc', content: [{ type: 'taskList', content: items }] });

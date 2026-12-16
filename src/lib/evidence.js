@@ -1,22 +1,9 @@
 import api, { getAppContext } from '@forge/api';
+import { criteriaFromDescription } from './format.js';
 
 // The acceptance check: before an agent may call an issue done, collect the evidence and say plainly whether it holds
 // up. No model is involved, so the verdict cannot be talked into anything: it is ticked criteria, merged pull
 // requests and successful deployments, read from the issue and from Teamwork Graph.
-
-/** Plain text of every list item in the description, and whether checklist items are ticked. */
-export function criteriaFromDescription(adf) {
-  const items = [];
-  const textOf = (node) => (node.text || '') + (node.content || []).map(textOf).join('');
-  const walk = (node) => {
-    if (!node) return;
-    if (node.type === 'taskItem') items.push({ text: textOf(node).trim(), ticked: node.attrs?.state === 'DONE' });
-    else if (node.type === 'listItem') items.push({ text: textOf(node).trim(), ticked: null });
-    else (node.content || []).forEach(walk);
-  };
-  walk(adf);
-  return items.filter((i) => i.text);
-}
 
 // Rovo actions do not always pass the site in their payload; the installation always knows it.
 function siteCloudId() {

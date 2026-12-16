@@ -19,18 +19,20 @@ Agent Ledger sits between the agent and Jira. Every agent gets its own key, ever
 1. Install the app with the install link from the Devpost page and open **Apps → Agent Ledger** in Jira.
 2. **Turn on the tools.** A site admin goes to Atlassian Administration → Connected apps → Agent Ledger → Tools and enables them. Without this step agents can't see the MCP tools.
 3. **Register an agent.** Agents tab → name it, optionally pick projects (for example `PLAT`) and actions → Register agent. Copy the key; it is shown once.
-4. **Connect the agent.** Add the MCP server to your coding agent (Copilot, Cursor, Gemini CLI, any MCP client) and sign in with Atlassian when it asks. The Agents tab shows the exact address for your installation under "Connect an agent":
+4. **Connect the agent.** Add the MCP server to your coding agent (Copilot, Cursor, Gemini CLI, any MCP client) and sign in with Atlassian when it asks. The Agents tab shows this block ready to paste, with the address filled in, under "Connect an agent" (VS Code calls the outer key `servers`):
 
    ```json
    {
      "mcpServers": {
        "agent-ledger": {
          "command": "npx",
-         "args": ["-y", "mcp-remote", "https://mcp.atlassian.com/forge/<app id from the Agents tab>"]
+         "args": ["-y", "mcp-remote", "https://mcp.atlassian.com/forge/<app id from the Agents tab>", "--header", "MCP-Protocol-Version:2025-11-25"]
        }
      }
    }
    ```
+
+   The `--header` part matters: current `mcp-remote` versions name the method of the first request but not the protocol version, and Atlassian's MCP server answers that with "Protocol or method header mismatch".
 
 5. **Tell the agent how to work.** Put something like this in the repo's agent instructions (`AGENTS.md` or similar):
 
@@ -65,7 +67,7 @@ Retention: the customer is the controller of this data and picks the period unde
 
 ```
 npm install
-npm test          # 70 unit tests: rules, evidence, review actions, RBAC, project filtering, MCP tools, triggers, revert, privacy (no site needed)
+npm test          # 71 unit tests: rules, evidence, review actions, RBAC, project filtering, MCP tools, triggers, revert, privacy (no site needed)
 npm run lint
 forge deploy
 forge install

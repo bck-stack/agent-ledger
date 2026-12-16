@@ -444,4 +444,13 @@ app:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
+  # Required for rovo:mcp from 5 Jan 2027: how agents find these tools.
+  rovo:
+    tag: ledger
+    description: Read and change Jira issues under rules, with every call recorded and done checked by evidence
+    keywords:
+      - jira-changes
+      - audit
+      - approvals
+      - done-evidence
   id: ari:cloud:ecosystem::app/3d0430b6-4293-4d01-bacb-e7c876042bb5

@@ -1,4 +1,4 @@
-import { criteriaFromDescription } from './evidence.js';
+// Pure text helpers. The page and the panel use them in the browser, so nothing here may import a Forge backend package.
 
 const REFUSED_OUTCOMES = new Set(['rejected', 'blocked', 'denied']);
 
@@ -195,6 +195,20 @@ export function readinessSummary(evidence) {
     deployText,
     findings: evidence.findings || [],
   };
+}
+
+/** Plain text of every list item in the description, and whether checklist items are ticked. */
+export function criteriaFromDescription(adf) {
+  const items = [];
+  const textOf = (node) => (node.text || '') + (node.content || []).map(textOf).join('');
+  const walk = (node) => {
+    if (!node) return;
+    if (node.type === 'taskItem') items.push({ text: textOf(node).trim(), ticked: node.attrs?.state === 'DONE' });
+    else if (node.type === 'listItem') items.push({ text: textOf(node).trim(), ticked: null });
+    else (node.content || []).forEach(walk);
+  };
+  walk(adf);
+  return items.filter((i) => i.text);
 }
 
 const textNodes = (text) => (text ? [{ type: 'text', text }] : []);
