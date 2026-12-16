@@ -130,3 +130,18 @@ test('a refused report fails with the status and body Atlassian sent', async (t)
   accounts.refuse = { status: 400, body: 'invalid accountId' };
   await assert.rejects(reportAccounts(), /personal data report refused: HTTP 400 .*invalid accountId/);
 });
+
+test('both people of an assignee change are reported, and a closed one is anonymised', async (t) => {
+  const change = { field: 'assignee', from: 'acc-alice', to: 'acc-bob', fromAccountId: 'acc-alice', toAccountId: 'acc-bob' };
+  await at(t, 3, { accountId: 'user', issueKey: 'PLAT-5', tool: 'assign-issue', outcome: 'done', change });
+  await at(t, 2, {
+    accountId: 'admin', decidedBy: 'admin', issueKey: 'PLAT-5', outcome: 'reverted',
+    change: { field: 'assignee', from: 'acc-bob', to: 'acc-alice', fromAccountId: 'acc-bob', toAccountId: 'acc-alice' },
+  });
+  accounts.closed = new Set(['acc-alice']);
+  assert.deepEqual(await reportAccounts({ months: 12, now: NOW }), { reported: 4, closed: 1 });
+  assert.deepEqual(accounts.reported.map((a) => a.accountId).sort(), ['acc-alice', 'acc-bob', 'admin', 'user']);
+  const kept = JSON.stringify([...store.entries()]);
+  assert.ok(!kept.includes('acc-alice'));
+  assert.ok(kept.includes('acc-bob') && kept.includes(CLOSED));
+});

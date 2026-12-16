@@ -1,11 +1,12 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { privacy } from '@forge/api';
+import { CLOSED, accountsOf } from './accounts.js';
 import { invertedTime } from './ledger.js';
 
 // How long the ledger keeps what it records, and what happens when an Atlassian account is closed. The customer is
 // the controller of this data and picks the period in Rules; the app deletes what is older every day. A closed
 // account's id is replaced with CLOSED everywhere, so the record of what an agent did stays without the person.
-export const CLOSED = 'closed-account';
+export { CLOSED };
 
 /** The moment before which entries are expired, `months` back from `now`. */
 export function cutoff(months, now = new Date()) {
@@ -65,7 +66,7 @@ async function scan(prefix, fn) {
 
 // Where each kind of record keeps an account id, with the time it was last seen there and its index kind.
 const ACCOUNTS = {
-  'ledger:': (e) => [[e.accountId, e.at, 'l'], [e.decidedBy, e.at, 'l']],
+  'ledger:': (e) => accountsOf(e).map((id) => [id, e.at, 'l']),
   'agent:': (a) => [[a.createdBy, a.lastUsedAt || a.createdAt, 'a'], [a.boundTo, a.lastUsedAt || a.createdAt, 'a']],
   'pending:': (p) => [[p.entry?.accountId, p.createdAt, 'l']],
 };
@@ -76,6 +77,15 @@ export function scrub(value, closed) {
   const out = { ...value };
   for (const f of ['accountId', 'decidedBy', 'createdBy', 'boundTo']) if (out[f]) out[f] = swap(out[f]);
   if (out.entry?.accountId) out.entry = { ...out.entry, accountId: swap(out.entry.accountId) };
+  if (out.change) {
+    const change = { ...out.change };
+    for (const side of ['from', 'to']) {
+      if (!closed.has(change[`${side}AccountId`])) continue;
+      change[side] = CLOSED;
+      change[`${side}AccountId`] = CLOSED;
+    }
+    out.change = change;
+  }
   return JSON.stringify(out) === JSON.stringify(value) ? null : out;
 }
 

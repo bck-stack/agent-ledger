@@ -1,97 +1,214 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Text, Stack, Inline, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label, Toggle, Checkbox,
-  SectionMessage, CodeBlock, Lozenge, Spinner, Select, Strong,
+  Text, Stack, Inline, Box, xcss, Heading, Link, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label,
+  Toggle, Checkbox, SectionMessage, CodeBlock, Lozenge, Spinner, Select, Strong,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { LedgerTable, AgentBadge, Evidence, Person, cellsOf, headOf, time } from './shared';
+import { LedgerTable, AgentBadge, Evidence, Person, cellsOf, headOf, time, describeRequest } from './shared';
+import { filterLedger, summarizeLedger, projectOf } from '../lib/format';
 
-// What the agent asked for, in one line, for the approval queue.
-function describeRequest({ tool, args }) {
-  if (tool === 'transition') return `move to "${args.to}"`;
-  if (tool === 'update-summary') return `rename to "${args.summary}"`;
-  if (tool === 'add-comment') return `comment: "${String(args.text || '').slice(0, 120)}"`;
-  return tool;
-}
-
-const FILTERS = [
-  { label: 'All activity', value: 'all' },
-  { label: 'Changes made', value: 'done' },
+const RESULT_FILTERS = [
+  { label: 'All results', value: 'all' },
+  { label: 'Done', value: 'done' },
   { label: 'Refused (rejected, blocked, denied)', value: 'refused' },
   { label: 'Waiting for approval', value: 'pending' },
+  { label: 'Direct Jira edit (outside MCP)', value: 'outside' },
+  { label: 'Reverted', value: 'reverted' },
+  { label: 'Stale', value: 'stale' },
+  { label: 'Failed', value: 'error' },
 ];
-const REFUSED = ['rejected', 'blocked', 'denied'];
+
+const APPROVER_ROLES = [
+  { label: 'Jira admins, project admins & reviewers (transition permission)', value: 'project' },
+  { label: 'Jira site admins only', value: 'admin' },
+];
+
+const kpiCardStyle = xcss({
+  backgroundColor: 'elevation.surface.sunken',
+  borderColor: 'color.border',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderRadius: 'border.radius.200',
+  padding: 'space.150',
+  minWidth: '150px',
+});
+
+const rulesContainerStyle = xcss({
+  maxWidth: '720px',
+});
+
+const sectionCardStyle = xcss({
+  backgroundColor: 'elevation.surface.sunken',
+  borderColor: 'color.border',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderRadius: 'border.radius.200',
+  padding: 'space.200',
+});
 
 const Count = ({ n, label }) => (
-  <Stack space="space.0">
-    <Strong>{String(n)}</Strong>
-    <Text>{label}</Text>
-  </Stack>
+  <Box xcss={kpiCardStyle}>
+    <Stack space="space.050">
+      <Heading as="h3">{String(n)}</Heading>
+      <Text>{label}</Text>
+    </Stack>
+  </Box>
 );
 
-const LedgerPanel = ({ first, firstCursor }) => {
-  const [filter, setFilter] = useState(FILTERS[0]);
+const LedgerPanel = ({ admin, first, firstCursor, agents, reload }) => {
+  const [search, setSearch] = useState('');
+  const [resultFilter, setResultFilter] = useState(RESULT_FILTERS[0]);
+  const [agentFilter, setAgentFilter] = useState({ label: 'All agents', value: 'all' });
+  const [projectFilter, setProjectFilter] = useState({ label: 'All projects', value: 'all' });
   const [entries, setEntries] = useState(first);
   const [cursor, setCursor] = useState(firstCursor);
   const [loading, setLoading] = useState(false);
+  const [revertingId, setRevertingId] = useState(null);
+  const [revertError, setRevertError] = useState(null);
+
   useEffect(() => { setEntries(first); setCursor(firstCursor); }, [first, firstCursor]);
+
   const older = async () => {
     setLoading(true);
     const page = await invoke('ledgerPage', { cursor }).finally(() => setLoading(false));
     setEntries((e) => [...e, ...page.entries]);
     setCursor(page.nextCursor);
   };
-  const shown = entries.filter((e) => filter.value === 'all'
-    || (filter.value === 'refused' ? REFUSED.includes(e.outcome) : e.outcome === filter.value));
+
+  const onRevert = async (entry) => {
+    setRevertError(null);
+    setRevertingId(entry.id);
+    try {
+      await invoke('revertEntry', { entryId: entry.id, issueKey: entry.issueKey });
+      reload();
+    } catch (e) {
+      setRevertError(String(e.message || e));
+    } finally {
+      setRevertingId(null);
+    }
+  };
+
+  // Build dynamic Agent and Project filter options from loaded entries and registered agents.
+  const agentMap = new Map();
+  (agents || []).forEach((a) => agentMap.set(a.id, a.name));
+  entries.forEach((e) => { if (e.agent?.id) agentMap.set(e.agent.id, e.agent.name); });
+  const agentOptions = [
+    { label: 'All agents', value: 'all' },
+    ...[...agentMap.entries()].map(([value, label]) => ({ label, value })),
+    { label: 'Unverified / Outside', value: '__unverified__' },
+  ];
+
+  const projects = [...new Set(entries.map((e) => projectOf(e.issueKey)).filter(Boolean))].sort();
+  const projectOptions = [
+    { label: 'All projects', value: 'all' },
+    ...projects.map((p) => ({ label: p, value: p })),
+  ];
+
+  const revertedIds = new Set(entries.filter((e) => e.revertedEntryId).map((e) => e.revertedEntryId));
+  const summary = summarizeLedger(entries);
+  const shown = filterLedger(entries, {
+    search,
+    result: resultFilter.value,
+    agentId: agentFilter.value,
+    project: projectFilter.value,
+  });
+
   return (
     <Stack space="space.200">
-      <Inline space="space.400">
-        <Count n={entries.filter((e) => e.outcome === 'done' && e.change).length} label="changes made" />
-        <Count n={entries.filter((e) => REFUSED.includes(e.outcome)).length} label="attempts refused" />
-        <Count n={entries.filter((e) => e.outcome === 'pending').length} label="sent to a human" />
-        <Count n={new Set(entries.filter((e) => e.agent).map((e) => e.agent.id)).size} label="verified agents" />
+      <Inline space="space.150" shouldWrap>
+        <Count n={summary.approvalRate} label="Approval rate" />
+        <Count n={summary.activeAgents} label="Active agents" />
+        <Count n={summary.changesMade} label="Changes made" />
+        <Count n={summary.attemptsRefused} label="Attempts refused" />
+        <Count n={summary.topRule ? `${summary.topRule} (${summary.topRuleCount})` : 'None'} label="Most-triggered rule" />
       </Inline>
-      <Select inputId="ledger-filter" options={FILTERS} value={filter} onChange={(v) => setFilter(v)} />
-      <LedgerTable entries={shown} />
-      {cursor && <Text>{`The counts above cover the ${entries.length} newest entries.`}</Text>}
+
+      <Inline space="space.100" alignBlock="end">
+        <Stack space="space.050">
+          <Label labelFor="ledger-search">Search</Label>
+          <Textfield
+            id="ledger-search"
+            placeholder="Issue key, agent, reason, change..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </Stack>
+        <Stack space="space.050">
+          <Label labelFor="ledger-result">Result</Label>
+          <Select inputId="ledger-result" options={RESULT_FILTERS} value={resultFilter} onChange={(v) => setResultFilter(v)} />
+        </Stack>
+        <Stack space="space.050">
+          <Label labelFor="ledger-agent">Agent</Label>
+          <Select inputId="ledger-agent" options={agentOptions} value={agentFilter} onChange={(v) => setAgentFilter(v)} />
+        </Stack>
+        <Stack space="space.050">
+          <Label labelFor="ledger-project">Project</Label>
+          <Select inputId="ledger-project" options={projectOptions} value={projectFilter} onChange={(v) => setProjectFilter(v)} />
+        </Stack>
+      </Inline>
+
+      {revertError && <SectionMessage appearance="error"><Text>{revertError}</Text></SectionMessage>}
+
+      <LedgerTable
+        entries={shown}
+        admin={admin}
+        revertedIds={revertedIds}
+        revertingId={revertingId}
+        onRevert={onRevert}
+      />
+      {cursor && <Text>{`The summary above covers the ${entries.length} newest entries.`}</Text>}
       {cursor && <Button onClick={older} isDisabled={loading}>Show older entries</Button>}
     </Stack>
   );
 };
 
-const ApprovalsPanel = ({ admin, pending, reload }) => {
+const ApprovalsPanel = ({ admin, approverRole, pending, reload }) => {
   const [error, setError] = useState(null);
+  const [busyId, setBusyId] = useState(null);
   const decide = async (id, approve) => {
     setError(null);
-    try { await invoke('decide', { id, approve }); } catch (e) { setError(String(e.message || e)); }
-    reload();
+    setBusyId(id);
+    try {
+      const res = await invoke('decide', { id, approve });
+      if (res && res.ok === false) {
+        setError(res.detail || 'The request could not be applied.');
+      }
+      await reload();
+    } catch (e) {
+      setError(String(e.message || e));
+    } finally {
+      setBusyId(null);
+    }
   };
   return (
     <Stack space="space.200">
-    {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
-    <DynamicTable
-      emptyView="Nothing is waiting for a human."
-      head={headOf(['Asked', 'For user', 'Agent', 'Issue', 'Request', 'Reason', 'Rule', 'Evidence', 'Decision'])}
-      rows={pending.map((p) => ({
-        key: p.id,
-        cells: cellsOf([
-          time(p.createdAt),
-          <Person accountId={p.entry.accountId} />,
-          <AgentBadge agent={p.entry.agent} />,
-          p.entry.issueKey,
-          describeRequest(p),
-          p.entry.reason,
-          p.rule,
-          p.evidence ? <Evidence evidence={p.evidence} /> : '-',
-          admin ? (
-            <Inline space="space.100">
-              <Button appearance="primary" onClick={() => decide(p.id, true)}>Approve</Button>
-              <Button appearance="subtle" onClick={() => decide(p.id, false)}>Deny</Button>
-            </Inline>
-          ) : 'Waiting for a Jira admin',
-        ]),
-      }))}
-    />
+      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      <DynamicTable
+        emptyView="Nothing is waiting for a human."
+        head={headOf(['Asked', 'For user', 'Agent', 'Issue', 'Request', 'Reason', 'Rule', 'Evidence', 'Decision'])}
+        rows={pending.map((p) => {
+          const canDecide = p.canApprove !== undefined ? Boolean(p.canApprove) : Boolean(admin);
+          return {
+            key: p.id,
+            cells: cellsOf([
+              time(p.createdAt),
+              <Person accountId={p.entry.accountId} />,
+              <AgentBadge agent={p.entry.agent} />,
+              p.entry.issueKey ? <Link href={`/browse/${p.entry.issueKey}`}>{p.entry.issueKey}</Link> : (p.args?.projectKey || '-'),
+              describeRequest(p),
+              p.entry.reason,
+              p.rule,
+              p.evidence ? <Evidence evidence={p.evidence} /> : '-',
+              canDecide ? (
+                <Inline space="space.100">
+                  <Button appearance="primary" isDisabled={busyId === p.id} onClick={() => decide(p.id, true)}>Approve</Button>
+                  <Button appearance="subtle" isDisabled={busyId === p.id} onClick={() => decide(p.id, false)}>Deny</Button>
+                </Inline>
+              ) : (approverRole === 'admin' ? 'Waiting for a Jira admin' : 'Waiting for a project reviewer or admin'),
+            ]),
+          };
+        })}
+      />
     </Stack>
   );
 };
@@ -126,50 +243,259 @@ const ExportCsv = () => {
   );
 };
 
-const RulesPanel = ({ admin, policy, reload }) => {
+const RulesPanel = ({ admin, policy, agents, reload }) => {
   const [draft, setDraft] = useState(policy);
+  const [labelsInput, setLabelsInput] = useState((policy.protectedLabels || []).join(', '));
+  const [limitInput, setLimitInput] = useState(String(policy.maxChangesPerHour || 0));
+  const [selectedAgent, setSelectedAgent] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    setDraft(policy);
+    setLabelsInput((policy.protectedLabels || []).join(', '));
+    setLimitInput(String(policy.maxChangesPerHour || 0));
+    setDirty(false);
+  }, [policy]);
+
+  const markDirty = () => { setDirty(true); setSaved(false); };
+
+  const currentOverride = selectedAgent?.value ? (draft.agentOverrides?.[selectedAgent.value] || {}) : {};
+  const ovDoneApproval = currentOverride.doneNeedsApproval ?? draft.doneNeedsApproval;
+  const ovSummaryApproval = currentOverride.summaryNeedsApproval ?? draft.summaryNeedsApproval;
+  const ovCriteriaApproval = currentOverride.criteriaNeedsApproval ?? draft.criteriaNeedsApproval;
+  const ovLimit = currentOverride.maxChangesPerHour != null ? String(currentOverride.maxChangesPerHour) : '';
+
+  // Updating any per-agent override field writes directly into `draft.agentOverrides` (no extra staging step).
+  const updateSelectedOverride = (patch) => {
+    if (!selectedAgent?.value) return;
+    const base = draft.agentOverrides?.[selectedAgent.value] || {
+      doneNeedsApproval: draft.doneNeedsApproval,
+      summaryNeedsApproval: draft.summaryNeedsApproval,
+      criteriaNeedsApproval: draft.criteriaNeedsApproval,
+    };
+    const nextOv = { ...base, ...patch };
+    if (nextOv.maxChangesPerHour === '') delete nextOv.maxChangesPerHour;
+    markDirty();
+    setDraft({
+      ...draft,
+      agentOverrides: { ...(draft.agentOverrides || {}), [selectedAgent.value]: nextOv },
+    });
+  };
+
+  const removeOverride = (agentId) => {
+    const next = { ...(draft.agentOverrides || {}) };
+    delete next[agentId];
+    markDirty();
+    setDraft({ ...draft, agentOverrides: next });
+  };
+
   const save = async () => {
     setError(null);
-    try { await invoke('savePolicy', draft); setSaved(true); reload(); } catch (e) { setError(String(e.message || e)); }
+    setSaving(true);
+    try {
+      await invoke('savePolicy', {
+        ...draft,
+        protectedLabels: labelsInput,
+        maxChangesPerHour: Number(limitInput) || 0,
+      });
+      setDirty(false);
+      setSaved(true);
+      await reload();
+    } catch (e) {
+      setError(String(e.message || e));
+    } finally {
+      setSaving(false);
+    }
   };
-  const toggle = (k) => { setSaved(false); setDraft({ ...draft, [k]: !draft[k] }); };
+
+  const toggle = (k) => { markDirty(); setDraft({ ...draft, [k]: !draft[k] }); };
+  const agentOptions = (agents || []).filter((a) => !a.revoked).map((a) => ({ label: a.name, value: a.id }));
+  const overrideEntries = Object.entries(draft.agentOverrides || {});
+
   return (
-    <Stack space="space.200">
-      <Inline space="space.100" alignBlock="center">
-        <Toggle id="done-evidence" isChecked={draft.doneNeedsEvidence} isDisabled={!admin} onChange={() => toggle('doneNeedsEvidence')} />
-        <Label labelFor="done-evidence">Refuse done when the evidence contradicts it (unticked criteria, open pull requests, failed deployment)</Label>
-      </Inline>
-      <Inline space="space.100" alignBlock="center">
-        <Toggle id="done-approval" isChecked={draft.doneNeedsApproval} isDisabled={!admin} onChange={() => toggle('doneNeedsApproval')} />
-        <Label labelFor="done-approval">Moving an issue to done needs a human</Label>
-      </Inline>
-      <Inline space="space.100" alignBlock="center">
-        <Toggle id="summary-approval" isChecked={draft.summaryNeedsApproval} isDisabled={!admin} onChange={() => toggle('summaryNeedsApproval')} />
-        <Label labelFor="summary-approval">Renaming an issue needs a human</Label>
-      </Inline>
-      <Stack space="space.050">
-        <Label labelFor="protected-label">Agents may not touch issues with this label (leave empty to turn off)</Label>
-        <Textfield id="protected-label" value={draft.protectedLabel} isDisabled={!admin}
-          onChange={(e) => { setSaved(false); setDraft({ ...draft, protectedLabel: e.target.value }); }} />
+    <Box xcss={rulesContainerStyle}>
+      <Stack space="space.200">
+        <Box xcss={sectionCardStyle}>
+          <Stack space="space.150">
+            <Heading as="h4">Done &amp; Evidence</Heading>
+            <Inline space="space.100" alignBlock="center">
+              <Toggle id="done-evidence" isChecked={draft.doneNeedsEvidence} isDisabled={!admin} onChange={() => toggle('doneNeedsEvidence')} />
+              <Label labelFor="done-evidence">Refuse done when the evidence contradicts it (unticked criteria, open pull requests, failed deployment)</Label>
+            </Inline>
+            <Inline space="space.100" alignBlock="center">
+              <Toggle id="done-approval" isChecked={draft.doneNeedsApproval} isDisabled={!admin} onChange={() => toggle('doneNeedsApproval')} />
+              <Label labelFor="done-approval">Moving an issue to done needs a human</Label>
+            </Inline>
+            <Stack space="space.050">
+              <Label labelFor="approver-role">Who can approve or deny waiting requests</Label>
+              <Select
+                inputId="approver-role"
+                options={APPROVER_ROLES}
+                isDisabled={!admin}
+                value={APPROVER_ROLES.find((o) => o.value === (draft.approverRole || 'admin'))}
+                onChange={(o) => { markDirty(); setDraft({ ...draft, approverRole: o.value }); }}
+              />
+            </Stack>
+          </Stack>
+        </Box>
+
+        <Box xcss={sectionCardStyle}>
+          <Stack space="space.150">
+            <Heading as="h4">Safety &amp; Rate Limits</Heading>
+            <Inline space="space.100" alignBlock="center">
+              <Toggle id="summary-approval" isChecked={draft.summaryNeedsApproval} isDisabled={!admin} onChange={() => toggle('summaryNeedsApproval')} />
+              <Label labelFor="summary-approval">Renaming an issue needs a human</Label>
+            </Inline>
+            <Inline space="space.100" alignBlock="center">
+              <Toggle id="criteria-approval" isChecked={draft.criteriaNeedsApproval} isDisabled={!admin} onChange={() => toggle('criteriaNeedsApproval')} />
+              <Label labelFor="criteria-approval">Changing acceptance criteria in the description needs a human</Label>
+            </Inline>
+            <Stack space="space.050">
+              <Label labelFor="protected-labels">Protected labels (comma-separated, e.g. prod, security; leave empty to turn off)</Label>
+              <Textfield
+                id="protected-labels"
+                value={labelsInput}
+                isDisabled={!admin}
+                onChange={(e) => { markDirty(); setLabelsInput(e.target.value); }}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="rate-limit">Max changes per agent per hour (0 = unlimited; includes queued approval requests)</Label>
+              <Textfield
+                id="rate-limit"
+                value={limitInput}
+                isDisabled={!admin}
+                onChange={(e) => { markDirty(); setLimitInput(e.target.value); }}
+              />
+            </Stack>
+          </Stack>
+        </Box>
+
+        {agentOptions.length > 0 && (
+          <Box xcss={sectionCardStyle}>
+            <Stack space="space.150">
+              <Heading as="h4">Per-Agent Rule Overrides</Heading>
+              <Inline space="space.100" alignBlock="end">
+                <Stack space="space.050">
+                  <Label labelFor="override-agent">Agent</Label>
+                  <Select
+                    inputId="override-agent"
+                    options={agentOptions}
+                    value={selectedAgent}
+                    isDisabled={!admin}
+                    onChange={(opt) => setSelectedAgent(opt)}
+                  />
+                </Stack>
+                {selectedAgent && (
+                  <Stack space="space.050">
+                    <Label labelFor="override-limit">Agent hourly limit (optional)</Label>
+                    <Textfield
+                      id="override-limit"
+                      placeholder="Inherit site default"
+                      value={ovLimit}
+                      isDisabled={!admin}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateSelectedOverride({ maxChangesPerHour: raw === '' ? '' : (Number(raw) || 0) });
+                      }}
+                    />
+                  </Stack>
+                )}
+              </Inline>
+              {selectedAgent && (
+                <Inline space="space.200" alignBlock="center" shouldWrap>
+                  <Checkbox
+                    label="Done needs human"
+                    isChecked={ovDoneApproval}
+                    isDisabled={!admin}
+                    onChange={() => updateSelectedOverride({ doneNeedsApproval: !ovDoneApproval })}
+                  />
+                  <Checkbox
+                    label="Rename needs human"
+                    isChecked={ovSummaryApproval}
+                    isDisabled={!admin}
+                    onChange={() => updateSelectedOverride({ summaryNeedsApproval: !ovSummaryApproval })}
+                  />
+                  <Checkbox
+                    label="Criteria edit needs human"
+                    isChecked={ovCriteriaApproval}
+                    isDisabled={!admin}
+                    onChange={() => updateSelectedOverride({ criteriaNeedsApproval: !ovCriteriaApproval })}
+                  />
+                </Inline>
+              )}
+              {overrideEntries.length > 0 && (
+                <Stack space="space.050">
+                  {overrideEntries.map(([id, ov]) => {
+                    const name = (agents || []).find((a) => a.id === id)?.name || id;
+                    const summary = [
+                      ov.doneNeedsApproval != null ? `done=${ov.doneNeedsApproval ? 'human' : 'auto'}` : null,
+                      ov.summaryNeedsApproval != null ? `rename=${ov.summaryNeedsApproval ? 'human' : 'auto'}` : null,
+                      ov.criteriaNeedsApproval != null ? `criteria=${ov.criteriaNeedsApproval ? 'human' : 'auto'}` : null,
+                      ov.maxChangesPerHour != null ? `limit=${ov.maxChangesPerHour}/hr` : null,
+                    ].filter(Boolean).join(', ');
+                    return (
+                      <Inline key={id} space="space.100" alignBlock="center">
+                        <Text><Strong>{name}</Strong>{`: ${summary}`}</Text>
+                        {admin && <Button appearance="subtle" onClick={() => removeOverride(id)}>Reset to default</Button>}
+                      </Inline>
+                    );
+                  })}
+                </Stack>
+              )}
+            </Stack>
+          </Box>
+        )}
+
+        <Box xcss={sectionCardStyle}>
+          <Stack space="space.150">
+            <Heading as="h4">Data Retention &amp; Archive</Heading>
+            <Stack space="space.050">
+              <Label labelFor="retention">Keep ledger entries for</Label>
+              <Select
+                inputId="retention"
+                options={RETENTION}
+                isDisabled={!admin}
+                value={RETENTION.find((o) => o.value === draft.retentionMonths)}
+                onChange={(o) => { markDirty(); setDraft({ ...draft, retentionMonths: o.value }); }}
+              />
+              <Text>Older entries are deleted every day. If you need them longer, export them first. When an Atlassian account is closed, it is removed from the ledger within a week; the record of what the agent did stays.</Text>
+            </Stack>
+            {admin && <ExportCsv />}
+          </Stack>
+        </Box>
+
+        {dirty && admin && (
+          <SectionMessage appearance="warning">
+            <Text>You have unsaved rule changes. Click Save rules to apply them.</Text>
+          </SectionMessage>
+        )}
+        {admin ? (
+          <Inline alignInline="start">
+            <Button appearance="primary" isDisabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save rules'}</Button>
+          </Inline>
+        ) : <Text>Only Jira admins can change the rules.</Text>}
+        {saved && <SectionMessage appearance="success"><Text>Rules saved. They apply to the next agent action.</Text></SectionMessage>}
+        {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
       </Stack>
-      <Stack space="space.050">
-        <Label labelFor="retention">Keep ledger entries for</Label>
-        <Select inputId="retention" options={RETENTION} isDisabled={!admin}
-          value={RETENTION.find((o) => o.value === draft.retentionMonths)}
-          onChange={(o) => { setSaved(false); setDraft({ ...draft, retentionMonths: o.value }); }} />
-        <Text>Older entries are deleted every day. If you need them longer, export them first. When an Atlassian account is closed, it is removed from the ledger within a week; the record of what the agent did stays.</Text>
-      </Stack>
-      {admin ? <Button appearance="primary" onClick={save}>Save rules</Button> : <Text>Only Jira admins can change the rules.</Text>}
-      {saved && <SectionMessage appearance="success"><Text>Rules saved. They apply to the next agent action.</Text></SectionMessage>}
-      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
-      {admin && <ExportCsv />}
-    </Stack>
+    </Box>
   );
 };
 
-const ACTION_LABELS = { 'get-issue': 'read issues', 'add-comment': 'comment', 'update-summary': 'rename', transition: 'change status' };
+const ACTION_LABELS = {
+  'get-issue': 'read issues',
+  'search-issues': 'search JQL',
+  'create-issue': 'create issues',
+  'add-comment': 'comment',
+  'update-summary': 'rename',
+  'update-description': 'edit description',
+  'update-labels': 'edit labels',
+  'assign-issue': 'assign',
+  transition: 'change status',
+};
 
 const scopeOf = (a) => [
   a.projects?.length ? `projects: ${a.projects.join(', ')}` : 'all projects',
@@ -217,7 +543,9 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
             ))}
           </Inline>
           <Text>Leave every action unticked to allow them all. The key is bound to the first Jira user who uses it.</Text>
-          <Button appearance="primary" onClick={register} isDisabled={!name.trim()}>Register agent</Button>
+          <Inline alignInline="start">
+            <Button appearance="primary" onClick={register} isDisabled={!name.trim()}>Register agent</Button>
+          </Inline>
         </Stack>
       ) : <Text>Only Jira admins can register or revoke agents.</Text>}
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
@@ -268,9 +596,9 @@ const App = () => {
           <Tab>Rules</Tab>
           <Tab>Agents</Tab>
         </TabList>
-        <TabPanel><LedgerPanel first={data.entries} firstCursor={data.nextCursor} /></TabPanel>
-        <TabPanel><ApprovalsPanel admin={data.admin} pending={data.pending} reload={reload} /></TabPanel>
-        <TabPanel><RulesPanel admin={data.admin} policy={data.policy} reload={reload} /></TabPanel>
+        <TabPanel><LedgerPanel admin={data.admin} first={data.entries} firstCursor={data.nextCursor} agents={data.agents} reload={reload} /></TabPanel>
+        <TabPanel><ApprovalsPanel admin={data.admin} approverRole={data.policy?.approverRole} pending={data.pending} reload={reload} /></TabPanel>
+        <TabPanel><RulesPanel admin={data.admin} policy={data.policy} agents={data.agents} reload={reload} /></TabPanel>
         <TabPanel><AgentsPanel admin={data.admin} agents={data.agents} mcpUrl={data.mcpUrl} reload={reload} /></TabPanel>
       </Tabs>
     </Stack>

@@ -6,11 +6,11 @@ Agent Ledger sits between the agent and Jira. Every agent gets its own key, ever
 
 ## What it does
 
-- **Agent keys.** A Jira admin registers an agent and gets a key once. Only its sha256 is stored. The key binds to the first Jira user who uses it, can be limited to projects and actions, and can be replaced or revoked in one click.
-- **MCP tools.** Read an issue, comment, rename, change status. Each call needs the agent key and a one-line reason. Calls without a valid key, reason or issue key are refused and still recorded.
-- **Ledger.** One page in Jira with every agent action, plus an "Agent activity" panel on each issue.
-- **Rules.** Done needs a human, done needs evidence, issues with a protected label (`prod` by default) are off limits, renames can need a human.
-- **Approvals.** Requests a rule held back wait in a queue. An approved change is applied as the approver, so Jira checks the approver's permissions and the ledger shows who let it through.
+- **Agent keys.** A Jira admin registers an agent (project keys are validated against Jira) and gets a key once. Only its sha256 is stored. The key binds to the first Jira user who uses it, can be limited to projects and actions, and can be replaced or revoked in one click.
+- **MCP tools (9 tools in `manifest.yml`).** Read an issue with its description and criteria (`ledger-get-issue`), search with project-scoped JQL (`ledger-search-issues`, rejecting unbalanced parentheses/quotes), create an issue (`ledger-create-issue`), comment (`ledger-add-comment`), rename (`ledger-update-summary`), edit description (`ledger-update-description`), edit labels (`ledger-update-labels`), assign (`ledger-assign-issue`), and change status (`ledger-transition`). Each call needs the agent key and a one-line reason. Calls without a valid key, reason or issue key are refused and still recorded.
+- **Ledger, project-scoped visibility & conflict-checked Revert.** One page in Jira with KPI cards (approval rate, active agents, changes made, attempts refused, most-triggered rule category), search/result/agent/project filters, and one-click **Revert** for summary, status, labels and assignee changes (`revertEntry`, checking Jira first so newer human edits are never overwritten). Non-admins only see entries and pending requests from projects they can browse in Jira. The "Agent activity" issue panel shows live **Done readiness**, inline approvals, direct-Jira edit notices on agent-worked issues (`issueUpdatedTrigger`), and revert controls.
+- **Rules.** Done needs a human, done needs evidence, configurable approver role (Jira admins only by default, or also project admins and reviewers with transition permission), issues with any protected label (`protectedLabels`, default `prod`) are off limits, renames and acceptance-criteria edits can need a human, a description rewrite that would remove images, tables, links or other rich content always does, plus per-agent rule overrides (`agentOverrides`) and rolling hourly mutation rate limits (`maxChangesPerHour`, counting queued approval requests too).
+- **Approvals.** Requests a rule held back wait in a queue (and inline on the issue panel). An approved change runs as the approver, re-checks protected labels and live Done evidence at approval time, marks changed descriptions `stale` instead of overwriting them, and surfaces any Jira apply error directly in the UI.
 - **Acceptance check.** Before an agent may call an issue done, the app reads the evidence: ticked acceptance criteria in the description, and linked pull requests and deployments from Teamwork Graph. An open pull request, an unticked criterion or a failed latest deployment blocks done. If the graph can't be read, a human decides.
 - **Ledger Reviewer.** The app's own Rovo agent. Ask it "Is PLAT-123 really done?" and it answers from the same evidence and the agent activity, and can post its review as a comment.
 
@@ -48,7 +48,7 @@ For the pull request part the site needs a source code integration such as GitHu
 ## Design decisions
 
 - **Agent work goes through our own MCP tools, not Jira events.** A change made by hand, with an API token or by an agent looks the same in Jira. A call through the tools is the only place where we know which agent made it.
-- **A key bound to a user instead of a signature.** A language model can't compute a signature and most MCP clients don't sign requests, so it would only exist on paper. Instead the key is stored as a hash, binds to the first Jira user, is scoped to projects and actions, and is easy to replace.
+- **A key bound to a user instead of a signature (and why `agentKey` is a tool input).** A language model can't compute a signature and Forge `rovo:mcp` does not forward custom per-agent headers or OAuth client IDs to tool handlers. Passing a scoped, revocable key as `agentKey` is the practical Forge trade-off: keep `.agent-ledger-key` in `.gitignore`, bind it to one Jira user, scope it to specific projects and actions, and rotate or revoke it in one click if exposed. Only its sha256 hash is stored.
 - **The acceptance check is evidence, not a model.** Ticked criteria, merged pull requests and successful deployments. Nothing to talk around and nothing made up: if the agent's "done" contradicts the evidence, it is refused.
 - **Rovo writes the reasoning, data stays in Atlassian.** No outside model, no egress; the app is eligible for Runs on Atlassian. The reviewer uses the site's own Rovo.
 - **Approved changes run as the approver.** Jira checks the approver's permissions, and `decidedBy` is in the ledger.
@@ -65,7 +65,8 @@ Retention: the customer is the controller of this data and picks the period unde
 
 ```
 npm install
-npm test          # rules, evidence, agent keys, ledger paging (no site needed)
+npm test          # 70 unit tests: rules, evidence, review actions, RBAC, project filtering, MCP tools, triggers, revert, privacy (no site needed)
+npm run lint
 forge deploy
 forge install
 ```

@@ -21,8 +21,13 @@ modules:
       name: Agent Ledger
       tools:
         - ledger-get-issue
+        - ledger-search-issues
+        - ledger-create-issue
         - ledger-add-comment
         - ledger-update-summary
+        - ledger-update-description
+        - ledger-update-labels
+        - ledger-assign-issue
         - ledger-transition
   # The app's own Rovo agent: it reviews whether an issue is really done, from the evidence, and says why.
   rovo:agent:
@@ -79,7 +84,7 @@ modules:
       name: Read a Jira issue
       function: get-issue
       actionVerb: GET
-      description: Reads the summary, status, labels and assignee of a Jira issue.
+      description: Reads the summary, status, labels, assignee and description of a Jira issue. Checklist items in the description come back as "- [ ]" or "- [x]" lines.
       inputs:
         agentKey:
           title: Agent key
@@ -194,6 +199,187 @@ modules:
           type: string
           required: true
           description: The status or transition name, for example In Progress or Done.
+    - key: ledger-search-issues
+      name: Search Jira issues with JQL
+      function: search-issues
+      actionVerb: GET
+      description: Searches Jira issues using JQL (constrained to the agent's allowed projects) and records the search in Agent Ledger.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
+        jql:
+          title: JQL query
+          type: string
+          required: true
+          description: JQL query string, for example status = "In Progress" ORDER BY updated DESC.
+        maxResults:
+          title: Max results
+          type: number
+          required: false
+          description: Maximum number of issues to return (1 to 50, default 20).
+    - key: ledger-create-issue
+      name: Create a Jira issue
+      function: create-issue
+      actionVerb: CREATE
+      description: Creates a new Jira issue in an allowed project and records it in Agent Ledger.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key, for example PLAT.
+        summary:
+          title: Summary
+          type: string
+          required: true
+          description: The issue summary (title).
+        issueType:
+          title: Issue type
+          type: string
+          required: false
+          description: Issue type name, for example Task or Bug (default Task).
+        description:
+          title: Description
+          type: string
+          required: false
+          description: Optional description. "# " lines become headings, "- " and "1. " lines become lists, "- [ ]" and "- [x]" lines become Jira checklist items.
+        labels:
+          title: Labels
+          type: string
+          required: false
+          description: Optional comma-separated labels to set on the new issue.
+    - key: ledger-update-description
+      name: Update a Jira issue description
+      function: update-description
+      actionVerb: UPDATE
+      description: Replaces the description of a Jira issue. Read it first and send the whole new text. Changes to acceptance-criteria checklists are governed by site rules, and a rewrite that would remove images, tables or links waits for a human.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+        description:
+          title: New description
+          type: string
+          required: true
+          description: The whole new description. "# " lines become headings, "- " and "1. " lines become lists, "- [ ]" and "- [x]" lines become Jira checklist items.
+    - key: ledger-update-labels
+      name: Add or remove labels on a Jira issue
+      function: update-labels
+      actionVerb: UPDATE
+      description: Adds or removes labels on a Jira issue and records the old and new labels. Protected labels are blocked by site rules.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+        add:
+          title: Labels to add
+          type: string
+          required: false
+          description: Comma-separated labels to add.
+        remove:
+          title: Labels to remove
+          type: string
+          required: false
+          description: Comma-separated labels to remove.
+    - key: ledger-assign-issue
+      name: Assign a Jira issue
+      function: assign-issue
+      actionVerb: UPDATE
+      description: Assigns a Jira issue to an Atlassian accountId (or unassigns it) and records the change in Agent Ledger.
+      inputs:
+        agentKey:
+          title: Agent key
+          type: string
+          required: true
+          description: The key a Jira admin issued to this agent in Agent Ledger.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence on why the agent is doing this.
+        client:
+          title: Client
+          type: string
+          required: false
+          description: The agent's own name for the app it runs in, e.g. Cursor or a CI job. Recorded as a claim.
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira issue key, for example KAN-1.
+        accountId:
+          title: Assignee account ID
+          type: string
+          required: true
+          description: The Atlassian accountId to assign the issue to, or "unassigned" to clear the assignee.
+  # Detects status or acceptance-criteria changes made outside Agent Ledger's MCP tools.
+  trigger:
+    - key: issue-updated-trigger
+      function: issue-updated
+      events:
+        - avi:jira:updated:issue
   # The customer's retention period is applied every day; stored account ids are reported to Atlassian every week
   # and closed accounts are anonymised.
   scheduledTrigger:
@@ -224,6 +410,18 @@ modules:
       handler: index.updateSummaryTool
     - key: transition
       handler: index.transitionTool
+    - key: search-issues
+      handler: index.searchIssuesTool
+    - key: create-issue
+      handler: index.createIssueTool
+    - key: update-description
+      handler: index.updateDescriptionTool
+    - key: update-labels
+      handler: index.updateLabelsTool
+    - key: assign-issue
+      handler: index.assignIssueTool
+    - key: issue-updated
+      handler: index.issueUpdatedTrigger
 resources:
   - key: main
     path: src/frontend/index.jsx

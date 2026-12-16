@@ -15,7 +15,17 @@ const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boole
 export const projectKeys = (v) => [...new Set(list(v).map((s) => (/^[A-Za-z][A-Za-z0-9_]*/.exec(s)?.[0] || '').toUpperCase()).filter(Boolean))];
 export const isIssueKey = (k) => /^[A-Z][A-Z0-9_]*-\d+$/i.test(String(k || ''));
 
-export const ACTION_NAMES = ['get-issue', 'add-comment', 'update-summary', 'transition'];
+export const ACTION_NAMES = [
+  'get-issue',
+  'search-issues',
+  'create-issue',
+  'add-comment',
+  'update-summary',
+  'update-description',
+  'update-labels',
+  'assign-issue',
+  'transition',
+];
 
 async function issueKey(agent) {
   const key = newKey();
@@ -85,7 +95,7 @@ export async function authorize(agent, { accountId, action, projectKey }) {
     return { ok: false, reason: 'This agent key is bound to another Jira user' };
   }
   const projects = projectKeys((agent.projects || []).join(','));
-  if (projects.length && !projects.includes(projectKey)) {
+  if (projects.length && projectKey && !projects.includes(projectKey)) {
     return { ok: false, reason: `This agent may only work in ${projects.join(', ')}` };
   }
   if (agent.actions?.length && !agent.actions.includes(action)) {

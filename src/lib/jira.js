@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { textToAdf } from './format.js';
 
 // All Jira calls run as the user the agent acts for, so Jira's own permissions still decide what is allowed.
 async function jira(path, { method = 'GET', body } = {}) {
@@ -16,23 +17,58 @@ async function jira(path, { method = 'GET', body } = {}) {
   return data;
 }
 
-const adf = (text) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
-
 export async function getIssue(key) {
   const d = await jira(route`/rest/api/3/issue/${key}?fields=summary,status,labels,assignee,description`);
   return {
     id: d.id, key: d.key, summary: d.fields.summary, status: d.fields.status?.name, labels: d.fields.labels || [],
-    assignee: d.fields.assignee?.displayName || null, description: d.fields.description || null,
+    assignee: d.fields.assignee?.displayName || null, assigneeAccountId: d.fields.assignee?.accountId || null,
+    description: d.fields.description || null,
   };
 }
 
+export async function searchIssues(jql, maxResults = 20) {
+  const capped = Math.max(1, Math.min(Number(maxResults) || 20, 50));
+  const d = await jira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=${String(capped)}&fields=summary,status,labels,assignee`);
+  return (d?.issues || []).map((i) => ({
+    key: i.key,
+    summary: i.fields?.summary || '',
+    status: i.fields?.status?.name || '',
+    labels: i.fields?.labels || [],
+    assignee: i.fields?.assignee?.displayName || null,
+  }));
+}
+
+export async function createIssue({ projectKey, summary, issueType = 'Task', descriptionAdf = null, labels = [] }) {
+  const fields = {
+    project: { key: projectKey },
+    summary,
+    issuetype: { name: issueType || 'Task' },
+    ...(descriptionAdf ? { description: descriptionAdf } : {}),
+    ...(labels.length ? { labels } : {}),
+  };
+  const d = await jira(route`/rest/api/3/issue`, { method: 'POST', body: { fields } });
+  return { id: d.id, key: d.key };
+}
+
 export async function addComment(key, text) {
-  const d = await jira(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', body: { body: adf(text) } });
+  const d = await jira(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', body: { body: textToAdf(text) } });
   return d.id;
 }
 
 export async function setSummary(key, summary) {
   await jira(route`/rest/api/3/issue/${key}`, { method: 'PUT', body: { fields: { summary } } });
+}
+
+export async function setDescription(key, descriptionAdf) {
+  await jira(route`/rest/api/3/issue/${key}`, { method: 'PUT', body: { fields: { description: descriptionAdf } } });
+}
+
+export async function setLabels(key, labels) {
+  await jira(route`/rest/api/3/issue/${key}`, { method: 'PUT', body: { fields: { labels } } });
+}
+
+export async function assignIssue(key, accountId) {
+  await jira(route`/rest/api/3/issue/${key}/assignee`, { method: 'PUT', body: { accountId: accountId || null } });
 }
 
 // Status names depend on the site's language and workflow ("Done" is "Tamam" on a Turkish site), so the usual English
@@ -59,7 +95,6 @@ export async function applyTransition(key, transitionId) {
   await jira(route`/rest/api/3/issue/${key}/transitions`, { method: 'POST', body: { transition: { id: transitionId } } });
 }
 
-/** True when the current user is a Jira administrator (only they may register or revoke agents). */
 /** Throws for the first key that is not a Jira project this user can see, so a typo cannot lock an agent out. */
 export async function checkProjects(keys) {
   for (const key of keys) {
@@ -68,7 +103,44 @@ export async function checkProjects(keys) {
   }
 }
 
+/** True when the current user is a Jira administrator (only they may register or revoke agents). */
 export async function isJiraAdmin() {
   const d = await jira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
   return Boolean(d?.permissions?.ADMINISTER?.havePermission);
+}
+
+/**
+ * Checks Jira site, project-admin and transition permissions for the current user
+ * on a specific issue or project (uses existing `read:jira-work` scope).
+ */
+export async function getIssuePermissions({ issueKey, projectKey } = {}) {
+  const perms = 'ADMINISTER,ADMINISTER_PROJECTS,TRANSITION_ISSUES';
+  const path = issueKey
+    ? route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=${perms}`
+    : projectKey
+      ? route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${perms}`
+      : route`/rest/api/3/mypermissions?permissions=${perms}`;
+  const d = await jira(path);
+  const p = d?.permissions || {};
+  return {
+    admin: Boolean(p.ADMINISTER?.havePermission),
+    projectAdmin: Boolean(p.ADMINISTER_PROJECTS?.havePermission),
+    transition: Boolean(p.TRANSITION_ISSUES?.havePermission),
+  };
+}
+
+/** Returns the set of uppercase project keys visible to the current user (up to 500 projects). */
+export async function listAccessibleProjects() {
+  const keys = new Set();
+  let startAt = 0;
+  for (let page = 0; page < 5; page++) {
+    const d = await jira(route`/rest/api/3/project/search?startAt=${String(startAt)}&maxResults=100`);
+    const values = d?.values || [];
+    for (const proj of values) {
+      if (proj?.key) keys.add(String(proj.key).toUpperCase());
+    }
+    if (d?.isLast !== false || values.length < 100) break;
+    startAt += values.length;
+  }
+  return keys;
 }

@@ -52,7 +52,8 @@ async function linkedWork(cloudId, issueId) {
 
 /**
  * The evidence report for one issue. verdict is 'pass' (evidence present and all of it holds), 'fail' (something
- * contradicts done) or 'none' (nothing to check, so only a human can judge). `findings` says why, one line each.
+ * contradicts done), 'unknown' (Teamwork Graph could not be read, so a human decides) or 'none' (nothing to check, so
+ * only a human can judge). `findings` says why, one line each.
  */
 export async function evidenceReport({ cloudId, issueId, description }) {
   const criteria = criteriaFromDescription(description);

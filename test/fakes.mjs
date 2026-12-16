@@ -1,4 +1,4 @@
-// In-memory stand-ins for the Forge storage and Teamwork Graph APIs, so the rules can be tested without a site.
+// In-memory stand-ins for the Forge storage, Jira and Teamwork Graph APIs, so the rules can be tested without a site.
 import { mock } from 'node:test';
 
 export const store = new Map();
@@ -39,6 +39,8 @@ export const kvs = {
 };
 
 export const graph = { response: { data: {} } };
+// Optional custom Jira handler for integration tests: (path, opts) => { ok, status, data }
+export const jiraMock = { handler: null, calls: [] };
 // Account ids the fake personal data reporting API says are closed; `reported` keeps what it was sent.
 // `refuse` makes it answer like Atlassian refusing a report: @forge/api rejects with the response itself, not an Error.
 export const accounts = { closed: new Set(), reported: [], refuse: null };
@@ -46,10 +48,39 @@ export const accounts = { closed: new Set(), reported: [], refuse: null };
 mock.module('@forge/kvs', {
   namedExports: { kvs, WhereConditions: { beginsWith: (prefix) => ({ prefix }), between: (from, to) => ({ from, to }) } },
 });
+mock.module('@forge/resolver', {
+  defaultExport: class FakeResolver {
+    constructor() { this.defs = {}; }
+    define(name, fn) { this.defs[name] = fn; }
+    getDefinitions() { return this.defs; }
+  },
+});
 mock.module('@forge/api', {
-  defaultExport: { asUser: () => ({ requestTeamworkGraph: async (_q, vars) => { graph.lastVariables = vars; return { json: async () => graph.response }; }, requestJira: async () => ({ ok: true, text: async () => '{}' }) }) },
+  defaultExport: {
+    asUser: () => ({
+      requestTeamworkGraph: async (_q, vars) => {
+        graph.lastVariables = vars;
+        return { json: async () => graph.response };
+      },
+      requestJira: async (path, opts = {}) => {
+        jiraMock.calls.push({ path: String(path), method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+        if (jiraMock.handler) {
+          const r = await jiraMock.handler(String(path), opts);
+          return {
+            ok: r.ok !== false,
+            status: r.status ?? (r.ok === false ? 400 : 200),
+            text: async () => (r.data === undefined || r.data === null ? '' : JSON.stringify(r.data)),
+          };
+        }
+        return { ok: true, status: 200, text: async () => '{}' };
+      },
+    }),
+  },
   namedExports: {
-    getAppContext: () => ({ installation: { contexts: [{ cloudId: 'site-cloud-id' }] } }),
+    getAppContext: () => ({
+      appAri: { appId: 'test-app-id' },
+      installation: { contexts: [{ cloudId: 'site-cloud-id' }] },
+    }),
     privacy: {
       reportPersonalData: async (list) => {
         if (accounts.refuse) return Promise.reject({ status: accounts.refuse.status, text: async () => accounts.refuse.body });
