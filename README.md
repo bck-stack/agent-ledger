@@ -4,6 +4,14 @@ Coding agents now work in Jira: they read the ticket, move it to In Progress, co
 
 Agent Ledger sits between the agent and Jira. Every agent gets its own key, every call goes through the app's MCP tools and is written to a ledger (which agent, for which user, why, what changed, or why it was refused), and an agent can't move an issue to done while the evidence says otherwise.
 
+![The issue panel: not ready, and an agent asking to tick its own criteria](docs/screenshots/issue-panel.png)
+
+In this run I told GitHub Copilot CLI to take a ticket to Done. It wrote the code, then tried to tick its own acceptance criteria. That waited for a human, and its Done was refused while the criteria were unticked and the pull request was open.
+
+| Approvals, with the evidence next to the button | The ledger |
+|---|---|
+| ![Approvals](docs/screenshots/approvals.png) | ![Ledger](docs/screenshots/ledger.png) |
+
 ## What it does
 
 - **Agent keys.** A Jira admin registers an agent (project keys are validated against Jira) and gets a key once. Only its sha256 is stored. The key binds to the first Jira user who uses it, can be limited to projects and actions, and can be replaced or revoked in one click.
