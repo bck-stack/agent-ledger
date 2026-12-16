@@ -7,7 +7,7 @@ import {
   findTransition, applyTransition,
 } from './lib/jira.js';
 import { evidenceReport } from './lib/evidence.js';
-import { textToAdf, adfToText, criteriaDiffers, lostAsPlainText } from './lib/format.js';
+import { textToAdf, adfToText, criteriaDiffers, describeCriteriaEdit, lostAsPlainText } from './lib/format.js';
 
 // MCP tools that agents use to work in Jira. Every call, allowed or not, lands in the ledger with the Atlassian user it
 // runs for (verified by Atlassian), the agent (verified by its key) and the client the agent names (its own claim).
@@ -153,6 +153,7 @@ export const ACTIONS = {
         nextText,
         criteriaChanged,
         formattingLost: lostAsPlainText(issue.description),
+        effect: describeCriteriaEdit(issue.description, nextAdf),
         snapshot: { descriptionText: adfToText(issue.description) },
       };
     },
@@ -314,12 +315,13 @@ function tool(name) {
           entry,
           rule: verdict.rule,
           evidence,
+          ...(plan.effect ? { effect: clip(plan.effect, 500) } : {}),
           ...(plan.snapshot ? { snapshot: plan.snapshot } : {}),
         });
         if (isMutation && effectivePolicy.maxChangesPerHour > 0) {
           await recordRateLimit(agent.id);
         }
-        await record({ ...entry, outcome: 'pending', detail: verdict.rule, requestId: request.id, evidence });
+        await record({ ...entry, outcome: 'pending', detail: plan.effect ? `${verdict.rule}: ${clip(plan.effect)}` : verdict.rule, requestId: request.id, evidence });
         return `Waiting for a human: ${verdict.rule}. Request ${request.id} is in the Agent Ledger approval queue; nothing has changed yet.`;
       }
       const { change, message, issueKey: createdKey } = await action.apply(args, plan);

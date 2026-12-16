@@ -6,7 +6,7 @@ import './fakes.mjs';
 
 const {
   formatTime, clipAtWord, describeChange, filterLedger, summarizeLedger, readinessSummary, isRevertible,
-  textToAdf, adfToText, lostAsPlainText, criteriaDiffers, descriptionHasCriteriaChange,
+  textToAdf, adfToText, lostAsPlainText, criteriaDiffers, criteriaEdit,
 } = await import('../src/lib/format.js');
 
 test('formatTime always formats in fixed en-US UTC', () => {
@@ -100,16 +100,21 @@ test('isRevertible permits only non-reverted done summary/status changes', () =>
   assert.equal(isRevertible(comment), false);
 });
 
-test('textToAdf, criteriaDiffers and descriptionHasCriteriaChange detect checklist edits accurately', () => {
+test('criteriaDiffers compares checklists, criteriaEdit reads them from Jira change history', () => {
   const a = textToAdf('Overview\n- [ ] Add tests\n- [x] Update docs');
   const b = textToAdf('Updated overview prose\n- [ ] Add tests\n- [x] Update docs');
   const c = textToAdf('Overview\n- [x] Add tests\n- [x] Update docs');
   assert.equal(criteriaDiffers(a, b), false);
   assert.equal(criteriaDiffers(a, c), true);
 
-  assert.equal(descriptionHasCriteriaChange('Just prose', 'More prose'), false);
-  assert.equal(descriptionHasCriteriaChange('- [ ] Step 1', '- [x] Step 1'), true);
-  assert.equal(descriptionHasCriteriaChange('Acceptance criteria: must pass', 'Acceptance criteria: must pass + audit'), true);
+  assert.equal(criteriaEdit('Just prose', 'More prose'), null);
+  const history = (why, ...items) => `h2. Why\n\n${why}\n\nh2. Acceptance criteria\n\n${items.join('\n')}\n\nh2. Notes\n\n* a bullet`;
+  assert.equal(criteriaEdit(history('Old', '* Step 1'), history('New', '* -Step 1-')), null, 'prose edits and ticks are not criteria edits');
+  assert.deepEqual(criteriaEdit(history('x', '* Step 1', '* Step 2'), history('x', '* Step 1', '* Step two')), { removed: ['Step 2'], added: ['Step two'] });
+  assert.deepEqual(criteriaEdit('Acceptance criteria: \nmust pass', 'Acceptance criteria: \nmust pass + audit'), { removed: ['must pass'], added: ['must pass + audit'] });
+  // Without a heading, a ticked item shows that the list is a checklist.
+  assert.deepEqual(criteriaEdit('* -Step 1-\n* Step 2', '* -Step 1-'), { removed: ['Step 2'], added: [] });
+  assert.equal(criteriaEdit('* one bullet', '* another bullet'), null);
   assert.equal(describeChange({ field: 'issue', to: 'PLAT-99: New task' }), 'Created PLAT-99: New task');
 });
 

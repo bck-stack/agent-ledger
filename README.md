@@ -67,7 +67,7 @@ Retention: the customer is the controller of this data and picks the period unde
 
 ```
 npm install
-npm test          # 71 unit tests: rules, evidence, review actions, RBAC, project filtering, MCP tools, triggers, revert, privacy (no site needed)
+npm test          # 73 unit tests: rules, evidence, review actions, RBAC, project filtering, MCP tools, triggers, revert, privacy (no site needed)
 npm run lint
 forge deploy
 forge install

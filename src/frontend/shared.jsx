@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Text, Em, Stack, Inline, DynamicTable, Lozenge, User, Link, Button } from '@forge/react';
+import { Text, Em, Stack, Inline, DynamicTable, Lozenge, User, Link, Button, Textfield } from '@forge/react';
 import { formatTime, clipAtWord, describeChange, isRevertible } from '../lib/format';
+import { cellsOf } from './cells';
 
-export { describeChange, isRevertible };
+export { cellsOf, describeChange, isRevertible };
 
 // Pieces shared by the Agent Ledger page and the issue panel.
 export const OUTCOME = {
@@ -47,15 +48,26 @@ export const Person = ({ accountId }) => {
   return accountId === CLOSED ? <Em>Closed account</Em> : <User accountId={accountId} />;
 };
 
+/** What went wrong, without the wrapper Forge puts around errors a resolver throws. */
+export const errorText = (e) => String(e?.message || e).replace(/^There was an error invoking the function\s*-\s*/, '');
+
+/**
+ * A text field the browser owns. UI Kit redraws a controlled field only after a round trip, so fast typing would lose
+ * letters; this one only reports what was typed. Give it a new `key` to clear it.
+ */
+export const TextInput = ({ initial = '', onText, ...props }) => (
+  <Textfield {...props} defaultValue={initial} onChange={(e) => onText(e.target.value)} />
+);
+
 export const time = formatTime;
-export const cellsOf = (values) => values.map((content, i) => ({ key: String(i), content }));
 export const headOf = (names, widths = {}) => ({ cells: names.map((c) => ({ key: c, content: c, ...(widths[c] ? { width: widths[c] } : {}) })) });
 // Column widths in percent, so issue keys and short labels do not wrap.
-const WIDTHS = { When: 9, Agent: 13, 'For user': 11, Action: 8, Issue: 7, Change: 21, Reason: 12, Result: 19 };
+const WIDTHS = { When: 11, Agent: 11, 'For user': 11, Action: 8, Issue: 8, Change: 20, Reason: 12, Result: 19 };
 
-export function describeRequest({ tool, args }) {
+export function describeRequest({ tool, args, effect }) {
   if (tool === 'transition') return `move to "${args.to}"`;
   if (tool === 'update-summary') return `rename to "${args.summary}"`;
+  if (tool === 'update-description' && effect) return `edit description: ${effect}`;
   if (tool === 'update-description') return `update description (${clipAtWord(args.description || '', 80).preview})`;
   if (tool === 'update-labels') {
     const parts = [];
@@ -79,7 +91,7 @@ export const AgentBadge = ({ agent, entry }) => {
 
 /** The agent, with the client it says it runs in underneath (a claim, so in italics). */
 const AgentCell = ({ entry }) => (
-  <Stack space="space.050">
+  <Stack space="space.050" alignInline="start">
     <AgentBadge agent={entry.agent} entry={entry} />
     {entry.client && <Em>{`via ${entry.client}`}</Em>}
   </Stack>
@@ -93,7 +105,7 @@ const ClippedText = ({ text, max = 88, empty = '-' }) => {
   const { preview, clipped } = clipAtWord(full, max);
   if (!clipped) return <Text>{full}</Text>;
   return (
-    <Stack space="space.050">
+    <Stack space="space.050" alignInline="start">
       <Text>{expanded ? full : preview}</Text>
       <Button appearance="subtle-link" spacing="none" onClick={() => setExpanded((v) => !v)}>
         {expanded ? 'Show less' : 'Show full'}
@@ -120,7 +132,7 @@ const ChangeCell = ({ change }) => {
 
 /** The acceptance check behind a move to done: verdict plus the findings that explain it. */
 export const Evidence = ({ evidence }) => (evidence ? (
-  <Stack space="space.050">
+  <Stack space="space.050" alignInline="start">
     <Lozenge appearance={EVIDENCE[evidence.verdict][1]}>{EVIDENCE[evidence.verdict][0]}</Lozenge>
     {evidence.findings.map((f) => <Text key={f}>{f}</Text>)}
   </Stack>
@@ -141,8 +153,8 @@ export const Outcome = ({ entry, canRevert = false, reverting = false, onRevert 
             ? 'Attempted by'
             : 'Approved by';
   return (
-    <Stack space="space.050">
-      <Inline space="space.050">
+    <Stack space="space.050" alignInline="start">
+      <Inline space="space.050" shouldWrap>
         <Lozenge appearance={appearance}>{label}</Lozenge>
         {entry.evidence && <Lozenge appearance={EVIDENCE[entry.evidence.verdict][1]}>{EVIDENCE[entry.evidence.verdict][0]}</Lozenge>}
       </Inline>

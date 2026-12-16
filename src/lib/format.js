@@ -316,52 +316,45 @@ export function criteriaDiffers(oldAdf, newAdf) {
   return a.some((v, idx) => v !== b[idx]);
 }
 
-function extractChecklistFromValue(val) {
-  if (!val) return [];
-  if (typeof val === 'object') return normalizeCriteriaList(criteriaFromDescription(val));
-  const s = String(val);
-  try {
-    const parsed = JSON.parse(s);
-    if (parsed && typeof parsed === 'object' && parsed.type === 'doc') {
-      return normalizeCriteriaList(criteriaFromDescription(parsed));
-    }
-  } catch { /* plain text */ }
-  const out = [];
-  for (const line of s.replace(/\r\n/g, '\n').split('\n')) {
-    const m = /^\s*[-*•]?\s*\[([ xX])\]\s+(.+)$/.exec(line);
-    if (m) out.push(`${m[1].toLowerCase() === 'x' ? '1' : '0'}:${m[2].trim().toLowerCase()}`);
+/** What a description rewrite does to the checklist, e.g. `removes "Add tests"; ticks "Update docs"`; '' when nothing. */
+export function describeCriteriaEdit(oldAdf, newAdf) {
+  const states = (adf) => new Map(criteriaFromDescription(adf).filter((c) => c.ticked !== null).map((c) => [c.text, c.ticked]));
+  const [before, after] = [states(oldAdf), states(newAdf)];
+  const list = (verb, texts) => (texts.length ? [`${verb} ${texts.map((t) => `"${t}"`).join(', ')}`] : []);
+  return [
+    ...list('removes', [...before.keys()].filter((t) => !after.has(t))),
+    ...list('adds', [...after.keys()].filter((t) => !before.has(t))),
+    ...list('ticks', [...after.keys()].filter((t) => after.get(t) && before.get(t) === false)),
+    ...list('unticks', [...after.keys()].filter((t) => !after.get(t) && before.get(t))),
+  ].join('; ');
+}
+
+// Jira's change history gives a description as wiki markup, where a checklist item is "* text", and "* -text-" once it
+// is ticked. A plain bullet looks the same, so items count as criteria when they stand under an "Acceptance criteria"
+// heading, or anywhere in a list that has ticked items.
+const TICKED = /^\*+\s+-(.+)-$/;
+
+function criteriaLines(wiki, anyTicked) {
+  const lines = String(wiki ?? '').replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
+  const start = lines.findIndex((l) => /acceptance criteria/i.test(l) && !/^\*\s/.test(l));
+  let section = [];
+  if (start >= 0) {
+    const end = lines.findIndex((l, i) => i > start && /^h[1-6]\.\s/.test(l));
+    section = lines.slice(start + 1, end < 0 ? undefined : end);
+  } else if (anyTicked) {
+    section = lines.filter((l) => /^\*+\s/.test(l));
   }
-  return out;
+  return section.map((l) => l.replace(TICKED, '* $1').replace(/^\*+\s+/, ''));
 }
 
 /**
- * True when a description changelog item only ticks or unticks existing acceptance-criteria checkboxes
- * (same checklist items in the same order, identical text, only [ ] <-> [x] state changed).
+ * The acceptance criteria a description change removed and added, from the two values in Jira's change history, or null
+ * when the criteria stayed the same. Ticking a box is not an edit: people are expected to tick criteria off.
  */
-export function isCriteriaTickOnlyChange(fromVal, toVal) {
-  const a = extractChecklistFromValue(fromVal);
-  const b = extractChecklistFromValue(toVal);
-  if (!a.length || a.length !== b.length) return false;
-  let stateChanged = false;
-  for (let i = 0; i < a.length; i++) {
-    const aText = a[i].slice(2);
-    const bText = b[i].slice(2);
-    if (aText !== bText) return false;
-    if (a[i][0] !== b[i][0]) stateChanged = true;
-  }
-  return stateChanged;
-}
-
-/** True when a Jira changelog description item modifies checklist / acceptance-criteria content. */
-export function descriptionHasCriteriaChange(fromVal, toVal) {
-  const a = extractChecklistFromValue(fromVal);
-  const b = extractChecklistFromValue(toVal);
-  if (a.length || b.length) {
-    if (a.length !== b.length) return true;
-    return a.some((v, idx) => v !== b[idx]);
-  }
-  const fromStr = String(fromVal || '');
-  const toStr = String(toVal || '');
-  const mentionsAc = /acceptance\s+criteria/i.test(fromStr) || /acceptance\s+criteria/i.test(toStr);
-  return mentionsAc && fromStr.trim() !== toStr.trim();
+export function criteriaEdit(fromWiki, toWiki) {
+  const anyTicked = [fromWiki, toWiki].some((w) => String(w ?? '').split('\n').some((l) => TICKED.test(l.trim())));
+  const [before, after] = [criteriaLines(fromWiki, anyTicked), criteriaLines(toWiki, anyTicked)];
+  const removed = before.filter((l) => !after.includes(l));
+  const added = after.filter((l) => !before.includes(l));
+  return removed.length || added.length ? { removed, added } : null;
 }

@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Text, Strong, Spinner, Stack, Inline, Lozenge, SectionMessage, Button,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { LedgerTable, AgentBadge, Person, describeChange, describeRequest, time } from './shared';
+import { LedgerTable, AgentBadge, Person, describeChange, describeRequest, errorText, time } from './shared';
 
 const READINESS_APPEARANCE = {
   READY: 'success',
@@ -19,7 +19,7 @@ const ReadinessCard = ({ readiness }) => {
       title="Done readiness"
     >
       <Stack space="space.100">
-        <Inline space="space.200" alignBlock="center">
+        <Inline space="space.200" alignBlock="center" shouldWrap>
           <Lozenge appearance={READINESS_APPEARANCE[readiness.status] || 'default'}>{readiness.status}</Lozenge>
           <Text><Strong>Criteria:</Strong>{` ${readiness.criteriaText}`}</Text>
           <Text><Strong>PRs:</Strong>{` ${readiness.prText}`}</Text>
@@ -42,7 +42,7 @@ const Panel = () => {
   const [busyId, setBusyId] = useState(null);
   const [revertingId, setRevertingId] = useState(null);
 
-  const reload = () => invoke('issueActivity').then(setData).catch((e) => setData({ error: String(e.message || e) }));
+  const reload = () => invoke('issueActivity').then(setData).catch((e) => setData({ error: errorText(e) }));
   useEffect(() => { reload(); }, []);
 
   const decide = async (id, approve) => {
@@ -55,7 +55,7 @@ const Panel = () => {
       }
       await reload();
     } catch (e) {
-      setActionError(String(e.message || e));
+      setActionError(errorText(e));
     } finally {
       setBusyId(null);
     }
@@ -68,7 +68,7 @@ const Panel = () => {
       await invoke('revertEntry', { entryId: entry.id, issueKey: entry.issueKey });
       await reload();
     } catch (e) {
-      setActionError(String(e.message || e));
+      setActionError(errorText(e));
     } finally {
       setRevertingId(null);
     }

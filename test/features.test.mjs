@@ -7,6 +7,7 @@ const { record, listForIssue } = await import('../src/lib/ledger.js');
 const { setPolicy } = await import('../src/lib/policy.js');
 const { createRequest, getRequest, listPending } = await import('../src/lib/approvals.js');
 const { issueUpdatedTrigger } = await import('../src/triggers.js');
+const { textToAdf } = await import('../src/lib/format.js');
 const {
   revertLedgerEntry, loadIssueActivity, decideRequest, loadOverview, loadLedgerPage, registerAgentAction,
 } = await import('../src/resolvers.js');
@@ -49,6 +50,9 @@ beforeEach(() => {
   jiraMock.handler = null;
 });
 
+// A description the way Jira's change history gives it.
+const AC = (...items) => `h2. Why\n\nCustomers ask.\n\nh2. Acceptance criteria\n\n${items.join('\n')}`;
+
 test('out-of-ledger trigger only tracks agent-touched issues and ignores human criteria ticks', async () => {
   const now = Date.now();
   // 0. Issue with NO prior agent ledger entry -> ignored (no site-wide noise).
@@ -88,7 +92,7 @@ test('out-of-ledger trigger only tracks agent-touched issues and ignores human c
   const rTick = await issueUpdatedTrigger({
     issue: { key: 'PLAT-10' },
     atlassianId: 'human-1',
-    changelog: { items: [{ field: 'description', fromString: '- [ ] Ship tests', toString: '- [x] Ship tests' }] },
+    changelog: { items: [{ field: 'description', fromString: AC('* Ship tests'), toString: AC('* -Ship tests-') }] },
   }, { now: now + 8_000 });
   assert.equal(rTick.recorded, 0);
 
@@ -96,7 +100,7 @@ test('out-of-ledger trigger only tracks agent-touched issues and ignores human c
   const r2 = await issueUpdatedTrigger({
     issue: { key: 'PLAT-10' },
     atlassianId: 'human-1',
-    changelog: { items: [{ field: 'description', fromString: '- [ ] Ship tests', toString: '- [ ] Skip tests' }] },
+    changelog: { items: [{ field: 'description', fromString: AC('* Ship tests'), toString: AC('* Skip tests') }] },
   }, { now: now + 10_000 });
   assert.equal(r2.recorded, 1);
 
@@ -108,25 +112,10 @@ test('out-of-ledger trigger only tracks agent-touched issues and ignores human c
   }, { now: now + 15_000 });
   assert.equal(rProse.recorded, 0);
 
-  // 6. Status change made by Agent Ledger itself -> matched and ignored (no false alarm!).
-  await record({
-    tool: 'transition',
-    outcome: 'done',
-    issueKey: 'PLAT-11',
-    agent: { id: 'a1', name: 'Bot' },
-    change: { field: 'status', from: 'To Do', to: 'In Progress' },
-  });
-  const rOwn = await issueUpdatedTrigger({
-    issue: { key: 'PLAT-11' },
-    atlassianId: 'user-1',
-    changelog: { items: [{ field: 'status', fromString: 'To Do', toString: 'In Progress' }] },
-  }, { now: Date.now() + 1_000 });
-  assert.equal(rOwn.recorded, 0);
-
-  // 7. selfGenerated event -> ignored.
+  // 6. What Agent Ledger wrote itself -> ignored.
   const rSelf = await issueUpdatedTrigger({
     selfGenerated: true,
-    issue: { key: 'PLAT-12' },
+    issue: { key: 'PLAT-10' },
     changelog: { items: [{ field: 'status', fromString: 'To Do', toString: 'Done' }] },
   });
   assert.equal(rSelf.recorded, 0);
@@ -634,21 +623,29 @@ test('a multi-line comment keeps its lines and lists', async () => {
   assert.deepEqual(sent.content.map((n) => n.type), ['paragraph', 'bulletList']);
 });
 
-test('the trigger reads the new value only when the event has one, and flags a criteria edit by someone else right after the agent', async () => {
+test('a direct criteria edit by the agent\'s own user, moments after the agent, is recorded with what changed', async () => {
   await record({
     tool: 'update-description', outcome: 'done', issueKey: 'PLAT-10', accountId: 'user-1', agent: { id: 'a1', name: 'Bot' },
     change: { field: 'description', from: 'Old', to: 'New' },
   });
-  const event = (atlassianId, item) => ({ issue: { key: 'PLAT-10' }, atlassianId, changelog: { items: [item] } });
-  const criteria = { field: 'description', fromString: '- [ ] Ship tests', toString: '- [ ] Skip tests' };
-  assert.equal((await issueUpdatedTrigger(event('user-1', criteria))).recorded, 0, 'the agent\'s own write');
-  assert.equal((await issueUpdatedTrigger(event('human-2', criteria))).recorded, 1, 'another person\'s edit');
-
-  // No `toString` field in the event: the description was cleared, not replaced by Object.prototype.toString.
-  const { toString: _none, ...cleared } = { ...criteria, fromString: '- [ ] Keep logs', to: null };
-  assert.equal((await issueUpdatedTrigger(event('human-2', cleared))).recorded, 1);
+  const edit = (item) => issueUpdatedTrigger({
+    selfGenerated: false, issue: { key: 'PLAT-10' }, atlassianId: 'user-1', changelog: { items: [{ field: 'description', from: null, to: null, ...item }] },
+  });
+  assert.equal((await edit({ fromString: AC('* Shows the balance', '* Has a test'), toString: AC('* -Shows the balance-', '* Has two tests') })).recorded, 1);
+  // The description was cleared: the event has no `toString`, and Object.prototype.toString is not a value.
+  const { toString: _none, ...cleared } = { fromString: AC('* Keep logs') };
+  assert.equal((await edit(cleared)).recorded, 1);
   const { entries } = await listForIssue('PLAT-10');
-  assert.equal(entries.find((e) => e.change?.from === '- [ ] Keep logs').change.to, null);
+  const changes = entries.filter((e) => e.outcome === 'outside').map((e) => `${e.change.from} > ${e.change.to}`).sort();
+  assert.deepEqual(changes, ['Has a test > Has two tests', 'Keep logs > (removed)']);
+});
+
+test('the approver sees which criteria a description edit would change', async () => {
+  const { key } = await registerAgent({ name: 'Writer', createdBy: 'admin-1', projects: 'PLAT' });
+  jiraMock.handler = () => ({ data: makeIssue({ description: textToAdf('Text\n- [ ] Add tests\n- [ ] Update docs') }) });
+  await updateDescriptionTool({ agentKey: key, reason: 'Trim', issueKey: 'PLAT-10', description: 'Text\n- [x] Update docs' }, CTX);
+  const [request] = await listPending();
+  assert.equal(request.effect, 'removes "Add tests"; ticks "Update docs"');
 });
 
 test('more than 100 waiting requests are all listed', async () => {

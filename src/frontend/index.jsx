@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Text, Stack, Inline, Box, xcss, Heading, Link, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Textfield, Label,
+  Text, Stack, Inline, Box, xcss, Heading, Link, Tabs, TabList, Tab, TabPanel, DynamicTable, Button, Label,
   Toggle, Checkbox, SectionMessage, CodeBlock, Lozenge, Spinner, Select, Strong,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { LedgerTable, AgentBadge, Evidence, Person, cellsOf, headOf, time, describeRequest } from './shared';
+import {
+  LedgerTable, AgentBadge, Evidence, Person, TextInput, cellsOf, headOf, time, describeRequest, errorText,
+} from './shared';
 import { filterLedger, summarizeLedger, projectOf } from '../lib/format';
 
 const RESULT_FILTERS = [
@@ -46,6 +48,9 @@ const sectionCardStyle = xcss({
   padding: 'space.200',
 });
 
+// Room between the tab bar and what the tab shows.
+const panelStyle = xcss({ paddingBlockStart: 'space.200' });
+
 const Count = ({ n, label }) => (
   <Box xcss={kpiCardStyle}>
     <Stack space="space.050">
@@ -82,7 +87,7 @@ const LedgerPanel = ({ admin, first, firstCursor, agents, reload }) => {
       await invoke('revertEntry', { entryId: entry.id, issueKey: entry.issueKey });
       reload();
     } catch (e) {
-      setRevertError(String(e.message || e));
+      setRevertError(errorText(e));
     } finally {
       setRevertingId(null);
     }
@@ -126,12 +131,7 @@ const LedgerPanel = ({ admin, first, firstCursor, agents, reload }) => {
       <Inline space="space.100" alignBlock="end">
         <Stack space="space.050">
           <Label labelFor="ledger-search">Search</Label>
-          <Textfield
-            id="ledger-search"
-            placeholder="Issue key, agent, reason, change..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <TextInput id="ledger-search" placeholder="Issue key, agent, reason, change..." onText={setSearch} />
         </Stack>
         <Stack space="space.050">
           <Label labelFor="ledger-result">Result</Label>
@@ -162,6 +162,8 @@ const LedgerPanel = ({ admin, first, firstCursor, agents, reload }) => {
   );
 };
 
+const APPROVAL_WIDTHS = { Asked: 8, 'For user': 10, Agent: 9, Issue: 8, Request: 19, Reason: 12, Rule: 12, Evidence: 11, Decision: 11 };
+
 const ApprovalsPanel = ({ admin, approverRole, pending, reload }) => {
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
@@ -175,17 +177,20 @@ const ApprovalsPanel = ({ admin, approverRole, pending, reload }) => {
       }
       await reload();
     } catch (e) {
-      setError(String(e.message || e));
+      setError(errorText(e));
     } finally {
       setBusyId(null);
     }
   };
+  if (!pending.length && !error) {
+    return <Text>Nothing is waiting for a human. When a rule holds an agent's change back, it shows up here with the evidence.</Text>;
+  }
   return (
     <Stack space="space.200">
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
       <DynamicTable
         emptyView="Nothing is waiting for a human."
-        head={headOf(['Asked', 'For user', 'Agent', 'Issue', 'Request', 'Reason', 'Rule', 'Evidence', 'Decision'])}
+        head={headOf(['Asked', 'For user', 'Agent', 'Issue', 'Request', 'Reason', 'Rule', 'Evidence', 'Decision'], APPROVAL_WIDTHS)}
         rows={pending.map((p) => {
           const canDecide = p.canApprove !== undefined ? Boolean(p.canApprove) : Boolean(admin);
           return {
@@ -227,7 +232,7 @@ const ExportCsv = () => {
   const [error, setError] = useState(null);
   const load = async (cursor) => {
     setError(null); setLoading(true);
-    try { setPage(await invoke('exportCsv', { cursor })); } catch (e) { setError(String(e.message || e)); }
+    try { setPage(await invoke('exportCsv', { cursor })); } catch (e) { setError(errorText(e)); }
     setLoading(false);
   };
   return (
@@ -305,7 +310,7 @@ const RulesPanel = ({ admin, policy, agents, reload }) => {
       setSaved(true);
       await reload();
     } catch (e) {
-      setError(String(e.message || e));
+      setError(errorText(e));
     } finally {
       setSaving(false);
     }
@@ -355,20 +360,20 @@ const RulesPanel = ({ admin, policy, agents, reload }) => {
             </Inline>
             <Stack space="space.050">
               <Label labelFor="protected-labels">Protected labels (comma-separated, e.g. prod, security; leave empty to turn off)</Label>
-              <Textfield
+              <TextInput
                 id="protected-labels"
-                value={labelsInput}
+                initial={labelsInput}
                 isDisabled={!admin}
-                onChange={(e) => { markDirty(); setLabelsInput(e.target.value); }}
+                onText={(t) => { markDirty(); setLabelsInput(t); }}
               />
             </Stack>
             <Stack space="space.050">
               <Label labelFor="rate-limit">Max changes per agent per hour (0 = unlimited; includes queued approval requests)</Label>
-              <Textfield
+              <TextInput
                 id="rate-limit"
-                value={limitInput}
+                initial={limitInput}
                 isDisabled={!admin}
-                onChange={(e) => { markDirty(); setLimitInput(e.target.value); }}
+                onText={(t) => { markDirty(); setLimitInput(t); }}
               />
             </Stack>
           </Stack>
@@ -392,13 +397,14 @@ const RulesPanel = ({ admin, policy, agents, reload }) => {
                 {selectedAgent && (
                   <Stack space="space.050">
                     <Label labelFor="override-limit">Agent hourly limit (optional)</Label>
-                    <Textfield
+                    <TextInput
+                      key={selectedAgent.value}
                       id="override-limit"
                       placeholder="Inherit site default"
-                      value={ovLimit}
+                      initial={ovLimit}
                       isDisabled={!admin}
-                      onChange={(e) => {
-                        const raw = e.target.value.trim();
+                      onText={(t) => {
+                        const raw = t.trim();
                         updateSelectedOverride({ maxChangesPerHour: raw === '' ? '' : (Number(raw) || 0) });
                       }}
                     />
@@ -523,14 +529,15 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
   const [projects, setProjects] = useState('');
   const [actions, setActions] = useState([]);
   const [issued, setIssued] = useState(null);
+  const [formRound, setFormRound] = useState(0);
   const [error, setError] = useState(null);
   const run = async (fn) => {
     setError(null);
-    try { await fn(); reload(); } catch (e) { setError(String(e.message || e)); }
+    try { await fn(); reload(); } catch (e) { setError(errorText(e)); }
   };
   const register = () => run(async () => {
     setIssued(await invoke('registerAgent', { name, projects, actions }));
-    setName(''); setProjects(''); setActions([]);
+    setName(''); setProjects(''); setActions([]); setFormRound((n) => n + 1);
   });
   const rotate = (id) => run(async () => setIssued(await invoke('rotateKey', { id })));
   const revoke = (id) => run(() => invoke('revokeAgent', { id }));
@@ -542,8 +549,8 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
         <Stack space="space.100">
           <Label labelFor="agent-name">New agent</Label>
           <Inline space="space.100">
-            <Textfield id="agent-name" placeholder="e.g. Coding agent (backend team)" value={name} onChange={(e) => setName(e.target.value)} />
-            <Textfield id="agent-projects" placeholder="Projects, e.g. KAN, OPS (empty = all)" value={projects} onChange={(e) => setProjects(e.target.value)} />
+            <TextInput key={`name-${formRound}`} id="agent-name" placeholder="e.g. Coding agent (backend team)" onText={setName} />
+            <TextInput key={`projects-${formRound}`} id="agent-projects" placeholder="Projects, e.g. KAN, OPS (empty = all)" onText={setProjects} />
           </Inline>
           <Inline space="space.200">
             {Object.entries(ACTION_LABELS).map(([a, label]) => (
@@ -590,7 +597,7 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
 
 const App = () => {
   const [data, setData] = useState(null);
-  const reload = () => invoke('overview').then(setData).catch((e) => setData({ error: String(e.message || e) }));
+  const reload = () => invoke('overview').then(setData).catch((e) => setData({ error: errorText(e) }));
   useEffect(() => { reload(); }, []);
   if (!data) return <Spinner />;
   if (data.error) return <SectionMessage appearance="error"><Text>{data.error}</Text></SectionMessage>;
@@ -604,10 +611,10 @@ const App = () => {
           <Tab>Rules</Tab>
           <Tab>Agents</Tab>
         </TabList>
-        <TabPanel><LedgerPanel admin={data.admin} first={data.entries} firstCursor={data.nextCursor} agents={data.agents} reload={reload} /></TabPanel>
-        <TabPanel><ApprovalsPanel admin={data.admin} approverRole={data.policy?.approverRole} pending={data.pending} reload={reload} /></TabPanel>
-        <TabPanel><RulesPanel admin={data.admin} policy={data.policy} agents={data.agents} reload={reload} /></TabPanel>
-        <TabPanel><AgentsPanel admin={data.admin} agents={data.agents} mcpUrl={data.mcpUrl} reload={reload} /></TabPanel>
+        <TabPanel><Box xcss={panelStyle}><LedgerPanel admin={data.admin} first={data.entries} firstCursor={data.nextCursor} agents={data.agents} reload={reload} /></Box></TabPanel>
+        <TabPanel><Box xcss={panelStyle}><ApprovalsPanel admin={data.admin} approverRole={data.policy?.approverRole} pending={data.pending} reload={reload} /></Box></TabPanel>
+        <TabPanel><Box xcss={panelStyle}><RulesPanel admin={data.admin} policy={data.policy} agents={data.agents} reload={reload} /></Box></TabPanel>
+        <TabPanel><Box xcss={panelStyle}><AgentsPanel admin={data.admin} agents={data.agents} mcpUrl={data.mcpUrl} reload={reload} /></Box></TabPanel>
       </Tabs>
     </Stack>
   );

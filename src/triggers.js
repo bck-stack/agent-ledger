@@ -1,9 +1,9 @@
 import { getPolicy, READ_ONLY_TOOLS } from './lib/policy.js';
 import { purgeExpired, reportAccounts } from './lib/retention.js';
 import { listForIssue, record } from './lib/ledger.js';
-import { descriptionHasCriteriaChange, isCriteriaTickOnlyChange } from './lib/format.js';
+import { criteriaEdit } from './lib/format.js';
 
-const MATCH_WINDOW_MS = 120_000;
+const REPEAT_WINDOW_MS = 120_000;
 const norm = (s) => String(s ?? '').trim().toLowerCase();
 const clip = (s, n = 180) => (s == null ? null : String(s).slice(0, n));
 // Jira names the new value `toString`, which every object also inherits as a method: read it only when the event has it.
@@ -11,77 +11,50 @@ const toOf = (item) => (Object.hasOwn(item, 'toString') ? item.toString : undefi
 const fromValue = (item) => item.fromString ?? item.from;
 const toValue = (item) => toOf(item) ?? item.to;
 
-function isMatchedByLedger(entries, { field, from, to, actor, nowMs }) {
-  return entries.some((e) => {
-    if (!e || !e.change) return false;
-    const age = nowMs - new Date(e.at).getTime();
-    if (!Number.isFinite(age) || age < -5_000 || age > MATCH_WINDOW_MS) return false;
-
-    // Avoid duplicate outside-ledger records for the exact same change within the window.
-    if (e.outcome === 'outside' && e.tool === 'outside-ledger') {
-      const sameField = (field === 'status' && e.change.field === 'status')
-        || (field === 'description' && e.change.field === 'acceptance criteria');
-      if (sameField && norm(e.change.from) === norm(clip(from)) && norm(e.change.to) === norm(clip(to))) {
-        return true;
-      }
-      return false;
-    }
-
-    // Match Agent Ledger's own writes (including approved transitions and reverts).
-    if (e.outcome !== 'done' && e.outcome !== 'reverted') return false;
-    if (field === 'status' && e.change.field === 'status') {
-      const toMatches = norm(e.change.to) === norm(to);
-      const fromMatches = !from || !e.change.from || norm(e.change.from) === norm(from);
-      return toMatches && fromMatches;
-    }
-    // Description text is recorded clipped, so match on who wrote it: someone else's edit in the same minutes is not ours.
-    if (field === 'description' && e.change.field === 'description') {
-      return !actor || actor === (e.decidedBy || e.accountId);
-    }
-    return false;
-  });
+// One recorded line per direct edit: what changed, or null when it is none of our business.
+function directEdit(item) {
+  if (item?.field === 'status') {
+    const [from, to] = [fromValue(item), toValue(item)];
+    return norm(from) === norm(to) ? null : { field: 'status', from: clip(from), to: clip(to) };
+  }
+  if (item?.field === 'description') {
+    const edit = criteriaEdit(fromValue(item), toValue(item));
+    return edit && {
+      field: 'acceptance criteria',
+      from: clip(edit.removed.join('; ')) || '(none)',
+      to: clip(edit.added.join('; ')) || '(removed)',
+    };
+  }
+  return null;
 }
+
+// Jira can deliver the same event twice.
+const alreadyRecorded = (entries, change, nowMs) => entries.some((e) => e.tool === 'outside-ledger'
+  && nowMs - new Date(e.at).getTime() < REPEAT_WINDOW_MS
+  && e.change?.field === change.field && e.change.from === change.from && e.change.to === change.to);
 
 /**
  * Jira issue-updated product trigger (`avi:jira:updated:issue`).
- * Records a ledger entry when status or acceptance criteria changed outside Agent Ledger's MCP tools.
- * Matches recent Agent Ledger entries (and `event.selfGenerated`) so Agent Ledger's own writes do not trigger false alarms.
+ * Records a ledger entry when the status or the acceptance criteria of an issue an agent worked on change outside Agent
+ * Ledger's tools. Jira marks what this app wrote itself, for agents and approvers alike, with `selfGenerated`.
  */
 export async function issueUpdatedTrigger(event, { now = Date.now() } = {}) {
   if (!event || event.selfGenerated) return { recorded: 0 };
   const issueKey = event.issue?.key;
-  const items = event.changelog?.items;
-  if (!issueKey || !Array.isArray(items) || !items.length) return { recorded: 0 };
-
-  const relevant = items.filter((item) => {
-    if (item?.field === 'status') return norm(fromValue(item)) !== norm(toValue(item));
-    if (item?.field === 'description') {
-      const fromVal = fromValue(item);
-      const toVal = toValue(item);
-      if (!descriptionHasCriteriaChange(fromVal, toVal)) return false;
-      // Humans are expected to tick off acceptance criteria before approving Done; do not flag pure checkbox ticks.
-      if (isCriteriaTickOnlyChange(fromVal, toVal)) return false;
-      return true;
-    }
-    return false;
-  });
-  if (!relevant.length) return { recorded: 0 };
+  const changes = (event.changelog?.items || []).map(directEdit).filter(Boolean);
+  if (!issueKey || !changes.length) return { recorded: 0 };
 
   const { entries } = await listForIssue(issueKey, 50);
-  // Only track direct Jira changes on issues where an agent has actually attempted or made a change (not read-only lookups).
+  // Only issues where an agent has made or tried a change, not ones it merely read.
   const hasPriorAgentWork = entries.some(
-    (e) => e && e.agent && e.tool !== 'outside-ledger' && e.tool !== 'review' && !READ_ONLY_TOOLS.has(e.tool),
+    (e) => e.agent && e.tool !== 'outside-ledger' && e.tool !== 'review' && !READ_ONLY_TOOLS.has(e.tool),
   );
   if (!hasPriorAgentWork) return { recorded: 0 };
 
   let recorded = 0;
-
-  for (const item of relevant) {
-    if (isMatchedByLedger(entries, { field: item.field, from: fromValue(item), to: toValue(item), actor: event.atlassianId, nowMs: now })) {
-      continue;
-    }
-    const isStatus = item.field === 'status';
-    const created = await record({
+  for (const change of changes) {
+    if (alreadyRecorded(entries, change, now)) continue;
+    await record({
       tool: 'outside-ledger',
       accountId: event.atlassianId || null,
       agent: null,
@@ -89,19 +62,13 @@ export async function issueUpdatedTrigger(event, { now = Date.now() } = {}) {
       issueKey,
       reason: 'Changed directly in Jira (outside MCP)',
       outcome: 'outside',
-      detail: isStatus
+      detail: change.field === 'status'
         ? 'Status changed directly in Jira (outside MCP)'
         : 'Acceptance criteria changed directly in Jira (outside MCP)',
-      change: {
-        field: isStatus ? 'status' : 'acceptance criteria',
-        from: clip(fromValue(item)),
-        to: clip(toValue(item)),
-      },
+      change,
     });
-    entries.unshift(created);
     recorded++;
   }
-
   return { recorded };
 }
 
