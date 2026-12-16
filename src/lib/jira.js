@@ -26,6 +26,23 @@ export async function getIssue(key) {
   };
 }
 
+let developmentFieldId;
+
+/**
+ * The state Jira's Development panel gives the pull requests linked to an issue: OPEN while any of them is open,
+ * otherwise MERGED or DECLINED; null when nothing is linked or the site has no Development field. Its value is text,
+ * for example "{pullrequest={dataType=pullrequest, state=MERGED, stateCount=1}, json=...}".
+ */
+export async function getDevelopmentState(issueIdOrKey) {
+  if (developmentFieldId === undefined) {
+    const fields = await jira(route`/rest/api/3/field`);
+    developmentFieldId = (Array.isArray(fields) ? fields : []).find((f) => String(f.schema?.custom).endsWith(':devsummarycf'))?.id || null;
+  }
+  if (!developmentFieldId) return null;
+  const d = await jira(route`/rest/api/3/issue/${issueIdOrKey}?fields=${developmentFieldId}`);
+  return String(d?.fields?.[developmentFieldId] ?? '').match(/pullrequest=\{[^}]*\bstate=([A-Z]+)/)?.[1] || null;
+}
+
 export async function searchIssues(jql, maxResults = 20) {
   const capped = Math.max(1, Math.min(Number(maxResults) || 20, 50));
   const d = await jira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=${String(capped)}&fields=summary,status,labels,assignee`);

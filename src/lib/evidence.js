@@ -1,5 +1,6 @@
 import api, { getAppContext } from '@forge/api';
 import { criteriaFromDescription } from './format.js';
+import { getDevelopmentState } from './jira.js';
 
 // The acceptance check: before an agent may call an issue done, collect the evidence and say plainly whether it holds
 // up. No model is involved, so the verdict cannot be talked into anything: it is ticked criteria, merged pull
@@ -24,9 +25,10 @@ async function linkedWork(cloudId, issueId) {
   try {
     const res = await api.asUser().requestTeamworkGraph(LINKED, { id: `ari:cloud:jira:${cloudId}:issue/${issueId}` });
     const { data, errors } = await res.json();
-    // The graph can list an item and still hand it back empty, for example a pull request linked minutes ago. That is
-    // not evidence, and it must not pass for "nothing linked" either.
+    // The graph can list a linked item and still hand it back empty (every pull request on the demo site did on 16 Dec
+    // 2026, also ones it had returned in October). That is not evidence, and it must not pass for "nothing linked".
     const empty = [];
+    let gaps = false;
     const nodes = (conn, what) => {
       const all = (conn?.edges || []).map((e) => e?.node);
       const missing = all.filter((n) => !n).length;
@@ -39,9 +41,19 @@ async function linkedWork(cloudId, issueId) {
         .map((d) => ({ name: d.displayName, state: d.state, environment: d.environment?.displayName, at: d.lastUpdatedAt }))
         .sort((a, b) => String(b.at).localeCompare(String(a.at))),
     };
+    // Jira's own Development data knows whether the linked pull requests are open or merged, so ask it before giving up.
+    const lost = empty.findIndex((e) => e.includes('pull request'));
+    if (lost >= 0) {
+      const state = await getDevelopmentState(issueId).catch((e) => { console.warn('agent-ledger evidence: Development data', String(e.message || e)); return null; });
+      if (state) {
+        result.pullRequests.push({ title: "seen in Jira's Development data", status: state, url: null, fromJira: true });
+        empty.splice(lost, 1);
+        gaps = true;
+      }
+    }
     // An empty item also comes with a GraphQL schema error of its own; the line above already says it in plain words.
-    const said = (errors || []).filter((e) => !(empty.length && e.extensions?.classification === 'NullValueInNonNullableField')).map((e) => e.message);
-    if (empty.length) console.warn('agent-ledger evidence: the graph returned empty items', JSON.stringify(errors || []).slice(0, 1000));
+    const said = (errors || []).filter((e) => !((empty.length || gaps) && e.extensions?.classification === 'NullValueInNonNullableField')).map((e) => e.message);
+    if (empty.length || gaps) console.warn('agent-ledger evidence: the graph returned empty items', JSON.stringify(errors || []).slice(0, 1000));
     return { ...result, graphError: [...empty, ...said].join('; ').slice(0, 300) || null };
   } catch (e) {
     return { pullRequests: [], deployments: [], graphError: String(e.message || e).slice(0, 300) };
@@ -71,6 +83,7 @@ export async function evidenceReport({ cloudId, issueId, description }) {
     const merged = pullRequests.filter((p) => p.status === 'MERGED');
     if (unmerged.length) { failed = true; findings.push(`Pull request still open: ${unmerged.map((p) => p.title).join(', ')}`); }
     if (!merged.length) { failed = true; findings.push('No linked pull request is merged'); }
+    else if (merged.some((p) => p.fromJira)) findings.push("Linked pull requests merged, according to Jira's Development data");
     else findings.push(`${merged.length} linked pull request(s) merged`);
   }
   if (deployments.length) {
@@ -84,5 +97,5 @@ export async function evidenceReport({ cloudId, issueId, description }) {
   // Evidence that could not be read is not evidence that holds: a graph error leaves the verdict to a human.
   const verdict = failed ? 'fail' : graphError ? 'unknown' : hasEvidence ? 'pass' : 'none';
   if (verdict === 'none') findings.push('No checklist, pull request or deployment is linked, so there is nothing to verify');
-  return { verdict, findings, criteria, pullRequests, deployments };
+  return { verdict, findings, criteria, pullRequests, deployments, incomplete: Boolean(graphError) };
 }

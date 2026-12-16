@@ -11,7 +11,7 @@ Agent Ledger sits between the agent and Jira. Every agent gets its own key, ever
 - **Ledger, project-scoped visibility & conflict-checked Revert.** One page in Jira with KPI cards (approval rate, active agents, changes made, attempts refused, most-triggered rule category), search/result/agent/project filters, and one-click **Revert** for summary, status, labels and assignee changes (`revertEntry`, checking Jira first so newer human edits are never overwritten). Non-admins only see entries and pending requests from projects they can browse in Jira. The "Agent activity" issue panel shows live **Done readiness**, inline approvals, direct-Jira edit notices on agent-worked issues (`issueUpdatedTrigger`), and revert controls.
 - **Rules.** Done needs a human, done needs evidence, configurable approver role (Jira admins only by default, or also project admins and reviewers with transition permission), issues with any protected label (`protectedLabels`, default `prod`) are off limits, renames and acceptance-criteria edits can need a human, a description rewrite that would remove images, tables, links or other rich content always does, plus per-agent rule overrides (`agentOverrides`) and rolling hourly mutation rate limits (`maxChangesPerHour`, counting queued approval requests too).
 - **Approvals.** Requests a rule held back wait in a queue (and inline on the issue panel). An approved change runs as the approver, re-checks protected labels and live Done evidence at approval time, marks changed descriptions `stale` instead of overwriting them, and surfaces any Jira apply error directly in the UI.
-- **Acceptance check.** Before an agent may call an issue done, the app reads the evidence: ticked acceptance criteria in the description, and linked pull requests and deployments from Teamwork Graph. An open pull request, an unticked criterion or a failed latest deployment blocks done. If the graph can't be read, a human decides.
+- **Acceptance check.** Before an agent may call an issue done, the app reads the evidence: ticked acceptance criteria in the description, and linked pull requests and deployments from Teamwork Graph. An open pull request, an unticked criterion or a failed latest deployment blocks done. When the graph lists a pull request without its details, its state comes from Jira's own Development data. If neither can say, a human decides.
 - **Ledger Reviewer.** The app's own Rovo agent. Ask it "Is PLAT-123 really done?" and it answers from the same evidence and the agent activity, and can post its review as a comment.
 
 ## Try it (judges)
@@ -67,7 +67,7 @@ Retention: the customer is the controller of this data and picks the period unde
 
 ```
 npm install
-npm test          # 74 unit tests: rules, evidence, review actions, RBAC, project filtering, MCP tools, triggers, revert, privacy (no site needed)
+npm test          # 75 unit tests: rules, evidence, review actions, RBAC, project filtering, MCP tools, triggers, revert, privacy (no site needed)
 npm run lint
 forge deploy
 forge install

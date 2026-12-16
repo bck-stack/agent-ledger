@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { graph } from './fakes.mjs';
+import { graph, jiraMock } from './fakes.mjs';
 
 const { evidenceReport } = await import('../src/lib/evidence.js');
-const { criteriaFromDescription } = await import('../src/lib/format.js');
+const { criteriaFromDescription, readinessSummary } = await import('../src/lib/format.js');
 
 const task = (text, done) => ({ type: 'taskItem', attrs: { state: done ? 'DONE' : 'TODO' }, content: [{ type: 'text', text }] });
 const doc = (...items) => ({ type: 'doc', content: [{ type: 'taskList', content: items }] });
@@ -61,13 +61,36 @@ test('without a cloudId in the call, the graph is asked about the installation s
   assert.equal(graph.lastVariables.id, 'ari:cloud:jira:site-cloud-id:issue/42');
 });
 
-test('a linked pull request the graph returns empty is unknown, not missing and not a crash', async () => {
-  // The answer Teamwork Graph gave on 16 Dec 2026 for a pull request linked a minute earlier.
-  graph.response = {
-    data: { prs: { edges: [null] }, deployments: { edges: [] } },
-    errors: [{ message: "The field at path '/prs/edges[0]/node' was declared as a non null type", path: ['prs', 'edges', 0, 'node'], extensions: { classification: 'NullValueInNonNullableField' } }],
-  };
-  const r = await evidenceReport({ cloudId: 'c', issueId: '1', description: null });
+// The answer Teamwork Graph gave on 16 Dec 2026 for issues with a linked pull request, and the Development field then.
+const EMPTY_PR = {
+  data: { prs: { edges: [null] }, deployments: { edges: [] } },
+  errors: [{ message: "The field at path '/prs/edges[0]/node' was declared as a non null type", path: ['prs', 'edges', 0, 'node'], extensions: { classification: 'NullValueInNonNullableField' } }],
+};
+const development = (value) => (path) => (path.endsWith('/rest/api/3/field')
+  ? { data: [{ id: 'summary', schema: {} }, { id: 'customfield_10000', schema: { custom: 'com.atlassian.jira.plugins.jira-development-integration-plugin:devsummarycf' } }] }
+  : { data: { fields: { customfield_10000: value } } });
+
+test('a pull request the graph returns empty is judged by the state in the Development data', async (t) => {
+  t.after(() => { jiraMock.handler = null; });
+  graph.response = EMPTY_PR;
+  jiraMock.handler = development('{pullrequest={dataType=pullrequest, state=MERGED, stateCount=1}, json={"cachedValue":{}}}');
+  const merged = await report(doc(task('a', true)));
+  assert.equal(merged.verdict, 'pass');
+  assert.deepEqual(merged.findings, ['All 1 acceptance criteria ticked', "Linked pull requests merged, according to Jira's Development data"]);
+  assert.equal(readinessSummary(merged).prText, 'merged');
+
+  jiraMock.handler = development('{pullrequest={dataType=pullrequest, state=OPEN, stateCount=1}, json={"cachedValue":{}}}');
+  const open = await report(doc(task('a', true)));
+  assert.equal(open.verdict, 'fail');
+  assert.equal(readinessSummary(open).prText, 'still open');
+});
+
+test('a pull request neither source can describe is unknown, not missing and not a crash', async (t) => {
+  t.after(() => { jiraMock.handler = null; });
+  graph.response = EMPTY_PR;
+  jiraMock.handler = development('{}');
+  const r = await report(null);
   assert.equal(r.verdict, 'unknown');
   assert.deepEqual(r.findings, ['Teamwork Graph could not be read: 1 linked pull request(s) listed without details, so the state is unknown']);
+  assert.equal(readinessSummary(r).prText, 'Could not be read');
 });

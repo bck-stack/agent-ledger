@@ -163,8 +163,11 @@ export function readinessSummary(evidence) {
   const prs = evidence.pullRequests || [];
   const mergedPrs = prs.filter((p) => p.status === 'MERGED').length;
   const openPrs = prs.filter((p) => p.status === 'OPEN' || p.status === 'DRAFT').length;
-  let prText = 'None linked';
-  if (prs.length) {
+  const nothing = evidence.incomplete ? 'Could not be read' : 'None linked';
+  let prText = nothing;
+  if (prs.some((p) => p.fromJira)) {
+    prText = { MERGED: 'merged', OPEN: 'still open' }[prs[0].status] || prs[0].status.toLowerCase();
+  } else if (prs.length) {
     const parts = [];
     if (mergedPrs) parts.push(`${mergedPrs} merged`);
     if (openPrs) parts.push(`${openPrs} open`);
@@ -177,7 +180,7 @@ export function readinessSummary(evidence) {
   const latestDep = deps[0] || null;
   const deployText = latestDep
     ? `${latestDep.state}${latestDep.environment ? ` (${latestDep.environment})` : ''}`
-    : 'None linked';
+    : nothing;
 
   const status = evidence.verdict === 'pass'
     ? 'READY'
