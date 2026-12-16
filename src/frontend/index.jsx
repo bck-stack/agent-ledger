@@ -127,6 +127,7 @@ const LedgerPanel = ({ admin, first, firstCursor, agents, reload }) => {
         <Count n={summary.attemptsRefused} label="Attempts refused" />
         <Count n={summary.topRule ? `${summary.topRule} (${summary.topRuleCount})` : 'None'} label="Most-triggered rule" />
       </Inline>
+      {cursor && <Text>{`Cards, search and filters cover the ${entries.length} newest entries.`}</Text>}
 
       <Inline space="space.100" alignBlock="end">
         <Stack space="space.050">
@@ -156,7 +157,6 @@ const LedgerPanel = ({ admin, first, firstCursor, agents, reload }) => {
         revertingId={revertingId}
         onRevert={onRevert}
       />
-      {cursor && <Text>{`The summary above covers the ${entries.length} newest entries.`}</Text>}
       {cursor && <Button onClick={older} isDisabled={loading}>Show older entries</Button>}
     </Stack>
   );
