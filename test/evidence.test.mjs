@@ -60,3 +60,14 @@ test('without a cloudId in the call, the graph is asked about the installation s
   await evidenceReport({ issueId: '42', description: null });
   assert.equal(graph.lastVariables.id, 'ari:cloud:jira:site-cloud-id:issue/42');
 });
+
+test('a linked pull request the graph returns empty is unknown, not missing and not a crash', async () => {
+  // The answer Teamwork Graph gave on 16 Dec 2026 for a pull request linked a minute earlier.
+  graph.response = {
+    data: { prs: { edges: [null] }, deployments: { edges: [] } },
+    errors: [{ message: "The field at path '/prs/edges[0]/node' was declared as a non null type", path: ['prs', 'edges', 0, 'node'], extensions: { classification: 'NullValueInNonNullableField' } }],
+  };
+  const r = await evidenceReport({ cloudId: 'c', issueId: '1', description: null });
+  assert.equal(r.verdict, 'unknown');
+  assert.deepEqual(r.findings, ['Teamwork Graph could not be read: 1 linked pull request(s) listed without details, so the state is unknown']);
+});

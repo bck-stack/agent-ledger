@@ -24,14 +24,25 @@ async function linkedWork(cloudId, issueId) {
   try {
     const res = await api.asUser().requestTeamworkGraph(LINKED, { id: `ari:cloud:jira:${cloudId}:issue/${issueId}` });
     const { data, errors } = await res.json();
-    const nodes = (conn) => (conn?.edges || []).map((e) => e.node).filter(Boolean);
-    return {
-      pullRequests: nodes(data?.prs).map((p) => ({ title: p.title, status: p.status, url: p.url })),
-      deployments: nodes(data?.deployments)
+    // The graph can list an item and still hand it back empty, for example a pull request linked minutes ago. That is
+    // not evidence, and it must not pass for "nothing linked" either.
+    const empty = [];
+    const nodes = (conn, what) => {
+      const all = (conn?.edges || []).map((e) => e?.node);
+      const missing = all.filter((n) => !n).length;
+      if (missing) empty.push(`${missing} linked ${what}(s) listed without details, so the state is unknown`);
+      return all.filter(Boolean);
+    };
+    const result = {
+      pullRequests: nodes(data?.prs, 'pull request').map((p) => ({ title: p.title, status: p.status, url: p.url })),
+      deployments: nodes(data?.deployments, 'deployment')
         .map((d) => ({ name: d.displayName, state: d.state, environment: d.environment?.displayName, at: d.lastUpdatedAt }))
         .sort((a, b) => String(b.at).localeCompare(String(a.at))),
-      graphError: errors?.length ? errors.map((e) => e.message).join('; ').slice(0, 300) : null,
     };
+    // An empty item also comes with a GraphQL schema error of its own; the line above already says it in plain words.
+    const said = (errors || []).filter((e) => !(empty.length && e.extensions?.classification === 'NullValueInNonNullableField')).map((e) => e.message);
+    if (empty.length) console.warn('agent-ledger evidence: the graph returned empty items', JSON.stringify(errors || []).slice(0, 1000));
+    return { ...result, graphError: [...empty, ...said].join('; ').slice(0, 300) || null };
   } catch (e) {
     return { pullRequests: [], deployments: [], graphError: String(e.message || e).slice(0, 300) };
   }
