@@ -146,3 +146,43 @@ test('a graph answer without errors is not replaced by Jira\'s Development data'
   assert.equal(r.verdict, 'pass');
   assert.deepEqual(r.deployments, []);
 });
+
+// What Teamwork Graph answered on the demo site later on 18 Dec 2026 for PLAT-33519: one pull request and two deployments,
+// all listed without details.
+const EMPTY_ALL = {
+  data: { prs: { edges: [null] }, deployments: { edges: [null, null] } },
+  errors: [
+    { message: "The field at path '/prs/edges[0]/node' was declared as a non null type", extensions: { classification: 'NullValueInNonNullableField' } },
+    { message: "The field at path '/deployments/edges[0]/node' was declared as a non null type", extensions: { classification: 'NullValueInNonNullableField' } },
+  ],
+};
+
+test('deployments the graph returns empty are judged by the latest deployment in the Development data', async (t) => {
+  t.after(() => { jiraMock.handler = null; });
+  graph.response = EMPTY_ALL;
+  jiraMock.handler = development(deployed('DEPLOYED', 'pullrequest={dataType=pullrequest, state=MERGED, stateCount=1}, '));
+  const r = await report(doc(task('a', true)));
+  assert.equal(r.verdict, 'pass');
+  assert.deepEqual(r.findings, [
+    'All 1 acceptance criteria ticked',
+    "Linked pull requests merged, according to Jira's Development data",
+    "Latest deployment to staging succeeded, according to Jira's Development data",
+  ]);
+  assert.equal(readinessSummary(r).deployText, 'SUCCESSFUL (staging)');
+});
+
+test('what the Development data leaves out stays unknown, and what it says is still shown', async (t) => {
+  t.after(() => { jiraMock.handler = null; });
+  graph.response = EMPTY_ALL;
+  // As on PLAT-33519: the field had the deployment but not the merged pull request the Development panel listed.
+  jiraMock.handler = development(deployed('DEPLOYED'));
+  const r = await report(null);
+  assert.equal(r.verdict, 'unknown');
+  assert.deepEqual(r.findings, [
+    "Latest deployment to staging succeeded, according to Jira's Development data",
+    'Teamwork Graph could not be read: 1 linked pull request(s) listed without details, so the state is unknown',
+  ]);
+  const card = readinessSummary(r);
+  assert.equal(card.prText, 'Could not be read');
+  assert.equal(card.deployText, 'SUCCESSFUL (staging)');
+});

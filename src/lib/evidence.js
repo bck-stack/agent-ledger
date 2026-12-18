@@ -1,6 +1,6 @@
 import api, { getAppContext } from '@forge/api';
 import { criteriaFromDescription } from './format.js';
-import { getDevelopmentState, getDevelopmentSummary } from './jira.js';
+import { getDevelopmentSummary } from './jira.js';
 
 // The acceptance check: before an agent may call an issue done, collect the evidence and say plainly whether it holds
 // up. No model is involved, so the verdict cannot be talked into anything: it is ticked criteria, merged pull
@@ -26,14 +26,18 @@ const LINKED = `query offera_doneEvidence($id: ID!) {
  */
 async function addJiraDevelopment(result, issueId) {
   const dev = await getDevelopmentSummary(issueId).catch((e) => { console.warn('agent-ledger evidence: Development data', String(e.message || e)); return null; });
-  if (dev?.pullRequestState) {
+  if (dev) addDevelopment(result, dev);
+  return result.pullRequests.length > 0 || result.deployments.length > 0;
+}
+
+function addDevelopment(result, dev) {
+  if (dev.pullRequestState) {
     result.pullRequests.push({ title: "seen in Jira's Development data", status: dev.pullRequestState, url: null, fromJira: true });
   }
-  for (const d of dev?.deployments || []) {
+  for (const d of dev.deployments || []) {
     result.deployments.push({ name: d.environment, state: d.status === 'DEPLOYED' ? 'SUCCESSFUL' : d.status, environment: d.environment, at: d.at, fromJira: true });
   }
   result.deployments.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  return result.pullRequests.length > 0 || result.deployments.length > 0;
 }
 
 /** Pull requests and deployments linked to the issue, from Teamwork Graph. Errors are reported, not thrown. */
@@ -57,13 +61,23 @@ async function linkedWork(cloudId, issueId) {
         .map((d) => ({ name: d.displayName, state: d.state, environment: d.environment?.displayName, at: d.lastUpdatedAt }))
         .sort((a, b) => String(b.at).localeCompare(String(a.at))),
     };
-    // Jira's own Development data knows whether the linked pull requests are open or merged, so ask it before giving up.
-    const lost = empty.findIndex((e) => e.includes('pull request'));
-    if (lost >= 0) {
-      const state = await getDevelopmentState(issueId).catch((e) => { console.warn('agent-ledger evidence: Development data', String(e.message || e)); return null; });
-      if (state) {
-        result.pullRequests.push({ title: "seen in Jira's Development data", status: state, url: null, fromJira: true });
-        empty.splice(lost, 1);
+    // Jira's own Development data knows whether the linked pull requests are open or merged and how the latest
+    // deployment to each environment went, so ask it before giving up on the items the graph listed without details.
+    const lostPr = empty.some((e) => e.includes('pull request'));
+    const lostDeploy = empty.some((e) => e.includes('deployment'));
+    if (lostPr || lostDeploy) {
+      const dev = await getDevelopmentSummary(issueId).catch((e) => { console.warn('agent-ledger evidence: Development data', String(e.message || e)); return null; });
+      const found = { pullRequests: [], deployments: [] };
+      if (dev) addDevelopment(found, dev);
+      if (lostPr && found.pullRequests.length) {
+        result.pullRequests.push(...found.pullRequests);
+        empty.splice(empty.findIndex((e) => e.includes('pull request')), 1);
+        gaps = true;
+      }
+      if (lostDeploy && found.deployments.length) {
+        result.deployments.push(...found.deployments);
+        result.deployments.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+        empty.splice(empty.findIndex((e) => e.includes('deployment')), 1);
         gaps = true;
       }
     }

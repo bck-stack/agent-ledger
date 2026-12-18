@@ -41,16 +41,9 @@ async function developmentField(issueIdOrKey) {
 }
 
 /**
- * The state Jira's Development panel gives the pull requests linked to an issue: OPEN while any of them is open,
- * otherwise MERGED or DECLINED; null when nothing is linked or the site has no Development field. Its value is text,
- * for example "{pullrequest={dataType=pullrequest, state=MERGED, stateCount=1}, json=...}".
- */
-export async function getDevelopmentState(issueIdOrKey) {
-  return (await getDevelopmentSummary(issueIdOrKey))?.pullRequestState || null;
-}
-
-/**
- * What Jira's Development field says about an issue: the pull request state (as in getDevelopmentState) and the
+ * What Jira's Development field says about an issue: the state of the linked pull requests (OPEN while any
+ * of them is open, otherwise MERGED or DECLINED; the field reads e.g. "{pullrequest={dataType=pullrequest, state=MERGED,
+ * stateCount=1}, json=...}") and the
  * latest deployment to each environment, e.g. { environment: 'staging', status: 'DEPLOYED', at }. The field is a
  * cache that can miss items (on 18 Dec 2026 it left out a merged pull request the Development panel listed), so it
  * can show a problem but cannot prove there is none. Null when the site has no such field or it is empty.
