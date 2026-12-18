@@ -95,13 +95,19 @@ export const AgentBadge = ({ agent, entry }) => {
   return <Lozenge appearance="removed">Unverified</Lozenge>;
 };
 
-/** The agent, with the client it says it runs in underneath (a claim, so in italics). */
-const AgentCell = ({ entry }) => (
-  <Stack space="space.050" alignInline="start">
-    <AgentBadge agent={entry.agent} entry={entry} />
-    {entry.client && <Em>{`via ${entry.client}`}</Em>}
-  </Stack>
-);
+/** The agent, with the client it says it runs in underneath (hidden when identical to the agent's own name). */
+const AgentCell = ({ entry }) => {
+  const showClient = Boolean(
+    entry.client
+    && entry.client.trim().toLowerCase() !== String(entry.agent?.name || '').trim().toLowerCase(),
+  );
+  return (
+    <Stack space="space.050" alignInline="start">
+      <AgentBadge agent={entry.agent} entry={entry} />
+      {showClient && <Em>{`via ${entry.client}`}</Em>}
+    </Stack>
+  );
+};
 
 /** Clips long text cleanly at a word boundary with "…" and an inline toggle to view the full text. */
 const ClippedText = ({ text, max = 88, empty = '-' }) => {
@@ -194,7 +200,7 @@ export const LedgerTable = ({ entries, compact = false, admin = false, canRevert
         <ClippedText text={e.reason} max={80} />,
         <Outcome
           entry={e}
-          canRevert={Boolean(canRevert && onRevert && isRevertible(e, revertedIds))}
+          canRevert={Boolean((canRevert || e.canRevert) && onRevert && isRevertible(e, revertedIds))}
           reverting={revertingId === e.id}
           onRevert={onRevert}
         />,

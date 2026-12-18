@@ -2,7 +2,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { store } from './fakes.mjs';
 
-const { registerAgent, agentForKey, authorize, rotateKey, revokeAgent, projectKeys } = await import('../src/lib/agents.js');
+const { registerAgent, agentForKey, authorize, rotateKey, revokeAgent, updateAgentScope, projectKeys } = await import('../src/lib/agents.js');
 
 beforeEach(() => store.clear());
 
@@ -71,4 +71,30 @@ test('registering an agent and binding its key add both people to the account in
   const { agent } = await registerAgent({ name: 'Indexed agent', createdBy: 'admin-1', projects: '', actions: [] });
   await authorize(agent, { accountId: 'dev-1', action: 'get-issue', projectKey: 'PLAT' });
   assert.ok(store.has('acct:a:admin-1') && store.has('acct:a:dev-1'));
+});
+
+test('a bound key fails closed when accountId is missing or null', async () => {
+  const { key } = await registerAgent({ name: 'Bound Bot', createdBy: 'admin' });
+  assert.equal((await authorize(await agentForKey(key), { accountId: 'u1', action: 'get-issue', projectKey: 'PLAT' })).ok, true);
+  const missing = await authorize(await agentForKey(key), { accountId: null, action: 'get-issue', projectKey: 'PLAT' });
+  assert.equal(missing.ok, false);
+  assert.match(missing.reason, /bound to another/);
+  const undef = await authorize(await agentForKey(key), { accountId: undefined, action: 'get-issue', projectKey: 'PLAT' });
+  assert.equal(undef.ok, false);
+});
+
+test('updateAgentScope edits projects and actions while keeping the existing key and binding', async () => {
+  const { key, agent } = await registerAgent({ name: 'Scoped Bot', createdBy: 'admin', projects: 'PLAT', actions: ['get-issue'] });
+  await authorize(await agentForKey(key), { accountId: 'u1', action: 'get-issue', projectKey: 'PLAT' });
+  const updated = await updateAgentScope(agent.id, { projects: 'PLAT, OPS', actions: ['get-issue', 'add-comment'] });
+  assert.deepEqual(updated.projects, ['PLAT', 'OPS']);
+  assert.deepEqual(updated.actions, ['get-issue', 'add-comment']);
+  assert.equal(updated.boundTo, 'u1');
+  assert.equal(updated.keyHash, undefined);
+  // Existing key still works under the updated scope and remains bound to u1.
+  const loaded = await agentForKey(key);
+  assert.equal((await authorize(loaded, { accountId: 'u1', action: 'add-comment', projectKey: 'OPS' })).ok, true);
+  assert.equal((await authorize(await agentForKey(key), { accountId: 'u2', action: 'add-comment', projectKey: 'OPS' })).ok, false);
+  await revokeAgent(agent.id);
+  await assert.rejects(() => updateAgentScope(agent.id, { projects: 'PLAT', actions: [] }), /Unknown or revoked/);
 });

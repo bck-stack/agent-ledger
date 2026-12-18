@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Text, Strong, Spinner, Stack, Inline, Lozenge, SectionMessage, Button,
 } from '@forge/react';
 import { invoke, view } from '@forge/bridge';
-import { LedgerTable, AgentBadge, Person, Line, describeChange, describeRequest, errorText, time } from './shared';
+import { LedgerTable, AgentBadge, Person, Line, TextInput, describeChange, describeRequest, errorText, time } from './shared';
 
 const READINESS_APPEARANCE = {
   READY: 'success',
@@ -41,20 +41,32 @@ const Panel = () => {
   const [actionError, setActionError] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [revertingId, setRevertingId] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [denyingId, setDenyingId] = useState(null);
+  const [denyNote, setDenyNote] = useState('');
 
   const reload = () => invoke('issueActivity').then(setData).catch((e) => setData({ error: errorText(e) }));
   useEffect(() => { reload(); }, []);
 
+  const refresh = async () => {
+    setRefreshing(true);
+    try { await reload(); } finally { setRefreshing(false); }
+  };
+
   // The issue around the panel still shows the old status or labels until Jira reloads it.
   const refreshIssue = () => view.refresh().catch(() => {});
 
-  const decide = async (id, approve) => {
+  const decide = async (id, approve, note = '') => {
     setActionError(null);
     setBusyId(id);
     try {
-      const res = await invoke('decide', { id, approve });
+      const res = await invoke('decide', { id, approve, ...(note.trim() ? { note: note.trim() } : {}) });
       if (res && res.ok === false) {
         setActionError(res.detail || 'The request could not be applied.');
+      }
+      if (!approve) {
+        setDenyingId(null);
+        setDenyNote('');
       }
       await reload();
       if (approve && res?.ok !== false) await refreshIssue();
@@ -87,6 +99,11 @@ const Panel = () => {
 
   return (
     <Stack space="space.150">
+      <Inline alignInline="end">
+        <Button appearance="subtle" isDisabled={refreshing} onClick={refresh}>
+          {refreshing ? 'Refreshing…' : 'Refresh'}
+        </Button>
+      </Inline>
       <ReadinessCard readiness={data.readiness} />
 
       {outsideEntries.length > 0 && (
@@ -117,10 +134,24 @@ const Panel = () => {
                 <Line>{`Reason: ${p.entry.reason || 'none given'}`}</Line>
                 <Line>{`Rule: ${p.rule}`}</Line>
                 {(data.canApprove ?? data.admin) ? (
-                  <Inline space="space.100">
-                    <Button appearance="primary" isDisabled={busyId === p.id} onClick={() => decide(p.id, true)}>Approve</Button>
-                    <Button appearance="subtle" isDisabled={busyId === p.id} onClick={() => decide(p.id, false)}>Deny</Button>
-                  </Inline>
+                  denyingId === p.id ? (
+                    <Stack space="space.100">
+                      <TextInput
+                        key={p.id}
+                        placeholder="Optional note for the agent (e.g. Tests miss edge cases)"
+                        onText={setDenyNote}
+                      />
+                      <Inline space="space.100">
+                        <Button appearance="danger" isDisabled={busyId === p.id} onClick={() => decide(p.id, false, denyNote)}>Confirm deny</Button>
+                        <Button appearance="subtle" isDisabled={busyId === p.id} onClick={() => { setDenyingId(null); setDenyNote(''); }}>Cancel</Button>
+                      </Inline>
+                    </Stack>
+                  ) : (
+                    <Inline space="space.100">
+                      <Button appearance="primary" isDisabled={busyId === p.id} onClick={() => decide(p.id, true)}>Approve</Button>
+                      <Button appearance="subtle" isDisabled={busyId === p.id} onClick={() => { setDenyingId(p.id); setDenyNote(''); }}>Deny</Button>
+                    </Inline>
+                  )
                 ) : (
                   <Line>{data.approverRole === 'project' ? 'Waiting for a project reviewer or admin to decide.' : 'Waiting for a Jira admin to decide.'}</Line>
                 )}

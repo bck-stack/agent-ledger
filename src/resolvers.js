@@ -1,6 +1,6 @@
 import Resolver from '@forge/resolver';
 import { getAppContext } from '@forge/api';
-import { registerAgent, revokeAgent, rotateKey, listAgents, projectKeys } from './lib/agents.js';
+import { registerAgent, revokeAgent, rotateKey, updateAgentScope, listAgents, projectKeys } from './lib/agents.js';
 import { listLedger, listForIssue, record, findEntry, markEntryReverted } from './lib/ledger.js';
 import { getPolicy, setPolicy, resolvePolicy, parseLabels } from './lib/policy.js';
 import { listPending, getRequest, takeRequest } from './lib/approvals.js';
@@ -60,6 +60,49 @@ function filterEntriesForViewer(entries, accessibleProjects, accountId) {
 
 function pendingProjectKey(req) {
   return projectOf(req?.entry?.issueKey) || String(req?.args?.projectKey || '').trim().toUpperCase();
+}
+
+const MAX_FILTERED_PAGES = 5;
+
+/**
+ * Fetches up to `target` viewer-visible ledger entries for non-admins by walking up to
+ * `MAX_FILTERED_PAGES` storage pages, so restricted projects do not leave an empty first page.
+ */
+async function listVisibleLedger({ cursor, accountId, accessible, target = 50, firstPage = null }) {
+  const entries = [];
+  let nextCursor = cursor;
+  let pages = 0;
+  while (pages < MAX_FILTERED_PAGES) {
+    const page = pages === 0 && firstPage
+      ? firstPage
+      : await listLedger({ limit: 50, cursor: nextCursor });
+    entries.push(...filterEntriesForViewer(page.entries, accessible, accountId));
+    nextCursor = page.nextCursor;
+    pages += 1;
+    if (!nextCursor || entries.length >= target) break;
+  }
+  return { entries, nextCursor };
+}
+
+/**
+ * Annotates non-admin ledger entries with `canRevert` based on project-admin permissions,
+ * checking Jira once per distinct project key.
+ */
+async function attachRevertFlags(entries, projectAdminCache = new Map()) {
+  const out = [];
+  for (const e of entries) {
+    const proj = projectOf(e?.issueKey);
+    let canRevert = false;
+    if (proj) {
+      if (!projectAdminCache.has(proj)) {
+        const perms = await getIssuePermissions({ projectKey: proj }).catch(() => ({ admin: false, projectAdmin: false }));
+        projectAdminCache.set(proj, Boolean(perms.admin || perms.projectAdmin));
+      }
+      canRevert = projectAdminCache.get(proj);
+    }
+    out.push({ ...e, canRevert });
+  }
+  return out;
 }
 
 /**
@@ -212,7 +255,8 @@ export async function loadOverview({ accountId } = {}) {
   }
 
   const accessible = await listAccessibleProjects();
-  const entries = filterEntriesForViewer(ledger.entries, accessible, accountId);
+  const visibleLedger = await listVisibleLedger({ accountId, accessible, firstPage: ledger });
+  const entries = await attachRevertFlags(visibleLedger.entries);
   const visibleAgents = agents.filter((a) => !a.projects?.length || a.projects.some((pk) => accessible.has(pk)));
   const visiblePending = rawPending.filter((p) => {
     const proj = pendingProjectKey(p);
@@ -236,15 +280,17 @@ export async function loadOverview({ accountId } = {}) {
     pending.push({ ...p, canApprove });
   }
 
-  return { admin: false, agents: visibleAgents, pending, policy, mcpUrl: mcpUrl(), entries, nextCursor: ledger.nextCursor };
+  return { admin: false, agents: visibleAgents, pending, policy, mcpUrl: mcpUrl(), entries, nextCursor: visibleLedger.nextCursor };
 }
 
-/** Loads older ledger entries, applying the same project visibility filter for non-admins. Exported for unit testing. */
+/** Loads older ledger entries, applying the same project visibility filter and project-admin revert flags for non-admins. Exported for unit testing. */
 export async function loadLedgerPage({ cursor, accountId } = {}) {
-  const [admin, page] = await Promise.all([isJiraAdmin(), listLedger({ limit: 50, cursor })]);
-  if (admin) return page;
+  const admin = await isJiraAdmin();
+  if (admin) return listLedger({ limit: 50, cursor });
   const accessible = await listAccessibleProjects();
-  return { entries: filterEntriesForViewer(page.entries, accessible, accountId), nextCursor: page.nextCursor };
+  const visible = await listVisibleLedger({ cursor, accountId, accessible });
+  const entries = await attachRevertFlags(visible.entries);
+  return { entries, nextCursor: visible.nextCursor };
 }
 
 /** Registers a new agent after validating any supplied project keys against Jira. Exported for unit testing. */
@@ -253,6 +299,14 @@ export async function registerAgentAction({ name, projects, actions, createdBy }
   const keys = projectKeys(projects);
   if (keys.length) await checkProjects(keys);
   return registerAgent({ name, createdBy, projects, actions });
+}
+
+/** Updates an existing agent's project and action scope after validating any supplied project keys against Jira. Exported for unit testing. */
+export async function updateAgentScopeAction({ id, projects, actions }) {
+  await requireAdmin();
+  const keys = projectKeys(Array.isArray(projects) ? projects.join(',') : projects);
+  if (keys.length) await checkProjects(keys);
+  return updateAgentScope(id, { projects, actions });
 }
 
 resolver.define('overview', async ({ context }) => loadOverview({ accountId: context?.accountId }));
@@ -275,6 +329,12 @@ resolver.define('revokeAgent', async ({ payload }) => {
   return { ok: true };
 });
 
+resolver.define('updateAgentScope', async ({ payload }) => updateAgentScopeAction({
+  id: payload.id,
+  projects: payload.projects,
+  actions: payload.actions,
+}));
+
 resolver.define('savePolicy', async ({ payload }) => {
   await requireAdmin();
   return setPolicy(payload);
@@ -285,7 +345,7 @@ resolver.define('savePolicy', async ({ payload }) => {
  * Checks approval permission before removing the request, re-validates protected labels and
  * live Done evidence at approval time, marks changed descriptions `stale`, and surfaces apply errors.
  */
-export async function decideRequest({ id, approve, accountId, cloudId }) {
+export async function decideRequest({ id, approve, note, accountId, cloudId }) {
   const existing = await getRequest(id);
   if (!existing) throw new Error('This request was already decided or does not exist.');
   const policy = await getPolicy();
@@ -304,7 +364,10 @@ export async function decideRequest({ id, approve, accountId, cloudId }) {
   const request = await takeRequest(id);
   const decided = { ...request.entry, requestId: request.id, decidedBy: accountId, evidence: request.evidence };
   if (!approve) {
-    await record({ ...decided, outcome: 'denied', detail: request.effect ? `${request.rule}: ${request.effect}` : request.rule });
+    const cleanNote = String(note || '').trim().slice(0, 300);
+    const baseDetail = request.effect ? `${request.rule}: ${request.effect}` : request.rule;
+    const detail = cleanNote ? `${cleanNote} (${baseDetail})` : baseDetail;
+    await record({ ...decided, outcome: 'denied', detail, ...(cleanNote ? { decisionNote: cleanNote } : {}) });
     return { ok: true };
   }
   try {
@@ -322,8 +385,8 @@ export async function decideRequest({ id, approve, accountId, cloudId }) {
     }
 
     // Re-check Done evidence on approval (e.g. a new open PR or failed deployment appeared while waiting).
+    const freshEvidence = plan.evidence ? { verdict: plan.evidence.verdict, findings: plan.evidence.findings } : undefined;
     if (request.tool === 'transition' && plan.targetCategory === 'done' && effective.doneNeedsEvidence && plan.evidence?.verdict === 'fail') {
-      const freshEvidence = { verdict: plan.evidence.verdict, findings: plan.evidence.findings };
       const detail = `Blocked on approval: evidence no longer supports done (${plan.evidence.findings.join('; ')})`;
       await record({ ...decided, outcome: 'blocked', detail, evidence: freshEvidence });
       return { ok: false, blocked: true, detail };
@@ -338,7 +401,7 @@ export async function decideRequest({ id, approve, accountId, cloudId }) {
       }
     }
     const { change } = await action.apply(request.args, plan);
-    await record({ ...decided, outcome: 'done', detail: 'Approved', change });
+    await record({ ...decided, ...(freshEvidence ? { evidence: freshEvidence } : {}), outcome: 'done', detail: 'Approved', change });
     return { ok: true };
   } catch (e) {
     const detail = String(e.message || e).slice(0, 300);
@@ -352,6 +415,7 @@ export async function decideRequest({ id, approve, accountId, cloudId }) {
 resolver.define('decide', async ({ payload, context }) => decideRequest({
   id: payload.id,
   approve: payload.approve,
+  note: payload.note,
   accountId: context.accountId,
   cloudId: context.cloudId,
 }));

@@ -28,6 +28,7 @@ export async function reviewEvidence(payload) {
   console.log(`agent-ledger review ${issueKey}: cloudId in call ${Boolean(payload?.context?.cloudId)}, verdict ${evidence.verdict}, ${evidence.pullRequests.length} pull request(s)`);
   const activity = (await listForIssue(issueKey, 10)).entries.map((e) => ({
     at: e.at, agent: e.agent?.name || 'unverified', action: e.tool, outcome: e.outcome, reason: e.reason, detail: e.detail,
+    ...(e.decisionNote ? { decisionNote: e.decisionNote } : {}),
     ...(e.decidedBy ? { decidedBy: humanDecisionLabel(e.outcome) } : {}),
   }));
   return JSON.stringify({ issue: { key: issue.key, summary: issue.summary, status: issue.status }, evidence, recentAgentActivity: activity });

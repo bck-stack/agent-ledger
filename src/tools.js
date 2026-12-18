@@ -1,5 +1,5 @@
 import { agentForKey, authorize, isIssueKey, projectKeys } from './lib/agents.js';
-import { record } from './lib/ledger.js';
+import { record, listForIssue } from './lib/ledger.js';
 import { getPolicy, resolvePolicy, evaluate, parseLabels, checkRateLimit, recordRateLimit, READ_ONLY_TOOLS } from './lib/policy.js';
 import { createRequest } from './lib/approvals.js';
 import {
@@ -72,10 +72,29 @@ export function scopeJql(jql, allowedProjects = []) {
 export const ACTIONS = {
   'get-issue': {
     needsIssueKey: true,
-    plan: async ({ issueKey }) => ({ issue: await getIssue(issueKey) }),
-    apply: async (_args, { issue: { description, id, assigneeAccountId, ...issue } }) => ({
+    plan: async ({ issueKey }) => {
+      const [issue, history] = await Promise.all([
+        getIssue(issueKey),
+        listForIssue(issueKey, 15).catch(() => ({ entries: [] })),
+      ]);
+      const recentDenials = (history.entries || [])
+        .filter((e) => e.outcome === 'denied')
+        .slice(0, 3)
+        .map((e) => ({
+          at: e.at,
+          action: e.tool,
+          ...(e.decisionNote ? { note: e.decisionNote } : {}),
+          detail: e.detail,
+        }));
+      return { issue, recentDenials };
+    },
+    apply: async (_args, { issue: { description, id, assigneeAccountId, ...issue }, recentDenials }) => ({
       change: null,
-      message: JSON.stringify({ ...issue, description: clip(adfToText(description), 10000) }),
+      message: JSON.stringify({
+        ...issue,
+        description: clip(adfToText(description), 10000),
+        ...(recentDenials?.length ? { recentDenials } : {}),
+      }),
     }),
   },
   'search-issues': {

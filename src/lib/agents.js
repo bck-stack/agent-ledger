@@ -67,6 +67,21 @@ export async function revokeAgent(id) {
   await kvs.set(`agent:${id}`, { ...agent, revoked: true, revokedAt: new Date().toISOString() });
 }
 
+/** Updates an active agent's project and action scope without rotating or revoking its key. */
+export async function updateAgentScope(id, { projects, actions }) {
+  const agent = await kvs.get(`agent:${id}`);
+  if (!agent || agent.revoked) throw new Error('Unknown or revoked agent.');
+  const updated = {
+    ...agent,
+    projects: projectKeys(Array.isArray(projects) ? projects.join(',') : projects),
+    actions: (actions || []).filter((a) => ACTION_NAMES.includes(a)),
+    updatedAt: new Date().toISOString(),
+  };
+  await kvs.set(`agent:${id}`, updated);
+  const { keyHash, ...safe } = updated;
+  return safe;
+}
+
 export async function listAgents() {
   const { results } = await kvs.query().where('key', WhereConditions.beginsWith('agent:')).limit(100).getMany();
   // Agents registered before project keys were cleaned up may hold "PLAT (Platform Development)"; show the key.
@@ -91,7 +106,7 @@ export async function agentForKey(key) {
  * from then on the key is refused for anyone else. Allowed calls update the agent's last use.
  */
 export async function authorize(agent, { accountId, action, projectKey }) {
-  if (agent.boundTo && accountId && agent.boundTo !== accountId) {
+  if (agent.boundTo && agent.boundTo !== accountId) {
     return { ok: false, reason: 'This agent key is bound to another Jira user' };
   }
   const projects = projectKeys((agent.projects || []).join(','));

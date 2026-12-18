@@ -25,6 +25,24 @@ const APPROVER_ROLES = [
   { label: 'Jira site admins only', value: 'admin' },
 ];
 
+const POLICY_PRESETS = [
+  {
+    key: 'strict',
+    label: 'Strict',
+    values: { doneNeedsEvidence: true, doneNeedsApproval: true, summaryNeedsApproval: true, criteriaNeedsApproval: true, approverRole: 'admin', maxChangesPerHour: 20 },
+  },
+  {
+    key: 'balanced',
+    label: 'Balanced (recommended)',
+    values: { doneNeedsEvidence: true, doneNeedsApproval: true, summaryNeedsApproval: false, criteriaNeedsApproval: true, approverRole: 'project', maxChangesPerHour: 0 },
+  },
+  {
+    key: 'autonomous',
+    label: 'Autonomous (evidence-gated)',
+    values: { doneNeedsEvidence: true, doneNeedsApproval: false, summaryNeedsApproval: false, criteriaNeedsApproval: true, approverRole: 'project', maxChangesPerHour: 30 },
+  },
+];
+
 const kpiCardStyle = xcss({
   backgroundColor: 'elevation.surface.sunken',
   borderColor: 'color.border',
@@ -36,7 +54,7 @@ const kpiCardStyle = xcss({
 });
 
 const rulesContainerStyle = xcss({
-  maxWidth: '720px',
+  maxWidth: '1080px',
 });
 
 const sectionCardStyle = xcss({
@@ -167,13 +185,19 @@ const APPROVAL_WIDTHS = { Asked: 8, 'For user': 10, Agent: 9, Issue: 8, Request:
 const ApprovalsPanel = ({ admin, approverRole, pending, reload }) => {
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
-  const decide = async (id, approve) => {
+  const [denying, setDenying] = useState(null);
+  const [denyNote, setDenyNote] = useState('');
+  const decide = async (id, approve, note = '') => {
     setError(null);
     setBusyId(id);
     try {
-      const res = await invoke('decide', { id, approve });
+      const res = await invoke('decide', { id, approve, ...(note.trim() ? { note: note.trim() } : {}) });
       if (res && res.ok === false) {
         setError(res.detail || 'The request could not be applied.');
+      }
+      if (!approve) {
+        setDenying(null);
+        setDenyNote('');
       }
       await reload();
     } catch (e) {
@@ -188,6 +212,25 @@ const ApprovalsPanel = ({ admin, approverRole, pending, reload }) => {
   return (
     <Stack space="space.200">
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      {denying && (
+        <Box xcss={sectionCardStyle}>
+          <Stack space="space.100">
+            <Heading as="h4">{`Deny request for ${denying.entry.issueKey || denying.args?.projectKey || 'issue'}`}</Heading>
+            <Text>{`${denying.entry.agent?.name || 'Agent'} asked to ${describeRequest(denying)}.`}</Text>
+            <Label labelFor="deny-note">Reason for denying (optional — saved in the ledger and shown to the agent on next read)</Label>
+            <TextInput
+              key={denying.id}
+              id="deny-note"
+              placeholder="e.g. Tests miss boundary date case"
+              onText={setDenyNote}
+            />
+            <Inline space="space.100">
+              <Button appearance="danger" isDisabled={busyId === denying.id} onClick={() => decide(denying.id, false, denyNote)}>Confirm deny</Button>
+              <Button appearance="subtle" isDisabled={busyId === denying.id} onClick={() => { setDenying(null); setDenyNote(''); }}>Cancel</Button>
+            </Inline>
+          </Stack>
+        </Box>
+      )}
       <DynamicTable
         emptyView="Nothing is waiting for a human."
         head={headOf(['Asked', 'For user', 'Agent', 'Issue', 'Request', 'Reason', 'Rule', 'Evidence', 'Decision'], APPROVAL_WIDTHS)}
@@ -207,7 +250,7 @@ const ApprovalsPanel = ({ admin, approverRole, pending, reload }) => {
               canDecide ? (
                 <Inline space="space.100">
                   <Button appearance="primary" isDisabled={busyId === p.id} onClick={() => decide(p.id, true)}>Approve</Button>
-                  <Button appearance="subtle" isDisabled={busyId === p.id} onClick={() => decide(p.id, false)}>Deny</Button>
+                  <Button appearance="subtle" isDisabled={busyId === p.id} onClick={() => { setDenying(p); setDenyNote(''); }}>Deny</Button>
                 </Inline>
               ) : (approverRole === 'admin' ? 'Waiting for a Jira admin' : 'Waiting for a project reviewer or admin'),
             ]),
@@ -257,15 +300,24 @@ const RulesPanel = ({ admin, policy, agents, reload }) => {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
+  const [presetRound, setPresetRound] = useState(0);
 
   useEffect(() => {
     setDraft(policy);
     setLabelsInput((policy.protectedLabels || []).join(', '));
     setLimitInput(String(policy.maxChangesPerHour || 0));
+    setPresetRound((n) => n + 1);
     setDirty(false);
   }, [policy]);
 
   const markDirty = () => { setDirty(true); setSaved(false); };
+
+  const applyPreset = (preset) => {
+    markDirty();
+    setDraft({ ...draft, ...preset.values });
+    setLimitInput(String(preset.values.maxChangesPerHour || 0));
+    setPresetRound((n) => n + 1);
+  };
 
   const currentOverride = selectedAgent?.value ? (draft.agentOverrides?.[selectedAgent.value] || {}) : {};
   const ovDoneApproval = currentOverride.doneNeedsApproval ?? draft.doneNeedsApproval;
@@ -323,6 +375,18 @@ const RulesPanel = ({ admin, policy, agents, reload }) => {
   return (
     <Box xcss={rulesContainerStyle}>
       <Stack space="space.200">
+        {admin && (
+          <Box xcss={sectionCardStyle}>
+            <Stack space="space.100">
+              <Heading as="h4">Quick Presets</Heading>
+              <Inline space="space.100" shouldWrap>
+                {POLICY_PRESETS.map((preset) => (
+                  <Button key={preset.key} appearance="subtle" onClick={() => applyPreset(preset)}>{preset.label}</Button>
+                ))}
+              </Inline>
+            </Stack>
+          </Box>
+        )}
         <Box xcss={sectionCardStyle}>
           <Stack space="space.150">
             <Heading as="h4">Done &amp; Evidence</Heading>
@@ -370,6 +434,7 @@ const RulesPanel = ({ admin, policy, agents, reload }) => {
             <Stack space="space.050">
               <Label labelFor="rate-limit">Max changes per agent per hour (0 = unlimited; includes queued approval requests)</Label>
               <TextInput
+                key={`rate-${presetRound}`}
                 id="rate-limit"
                 initial={limitInput}
                 isDisabled={!admin}
@@ -531,6 +596,12 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
   const [issued, setIssued] = useState(null);
   const [formRound, setFormRound] = useState(0);
   const [error, setError] = useState(null);
+  const activeCount = agents.filter((a) => !a.revoked).length;
+  const revokedCount = agents.length - activeCount;
+  const [showConnect, setShowConnect] = useState(activeCount === 0);
+  const [showRevoked, setShowRevoked] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [editRound, setEditRound] = useState(0);
   const run = async (fn) => {
     setError(null);
     try { await fn(); reload(); } catch (e) { setError(errorText(e)); }
@@ -540,28 +611,60 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
     setName(''); setProjects(''); setActions([]); setFormRound((n) => n + 1);
   });
   const rotate = (id) => run(async () => setIssued(await invoke('rotateKey', { id })));
-  const revoke = (id) => run(() => invoke('revokeAgent', { id }));
+  const revoke = (id) => run(async () => {
+    await invoke('revokeAgent', { id });
+    if (editing?.id === id) setEditing(null);
+  });
+  const startEdit = (a) => {
+    setError(null);
+    setEditing({ id: a.id, name: a.name, projects: (a.projects || []).join(', '), actions: [...(a.actions || [])] });
+    setEditRound((n) => n + 1);
+  };
+  const toggleEditAction = (a) => setEditing((cur) => {
+    if (!cur) return cur;
+    const next = cur.actions.includes(a) ? cur.actions.filter((x) => x !== a) : [...cur.actions, a];
+    return { ...cur, actions: next };
+  });
+  const saveScope = () => run(async () => {
+    if (!editing) return;
+    await invoke('updateAgentScope', { id: editing.id, projects: editing.projects, actions: editing.actions });
+    setEditing(null);
+  });
   const toggleAction = (a) => setActions(actions.includes(a) ? actions.filter((x) => x !== a) : [...actions, a]);
+  const shownAgents = showRevoked ? agents : agents.filter((a) => !a.revoked);
   return (
     <Stack space="space.200">
-      <ConnectHelp mcpUrl={mcpUrl} />
+      <Inline space="space.150" alignBlock="center" shouldWrap>
+        <Button appearance="subtle" onClick={() => setShowConnect((v) => !v)}>
+          {showConnect ? 'Hide MCP setup' : 'Connect an agent (MCP setup)'}
+        </Button>
+        {revokedCount > 0 && (
+          <Inline space="space.050" alignBlock="center">
+            <Toggle id="show-revoked" isChecked={showRevoked} onChange={() => setShowRevoked((v) => !v)} />
+            <Label labelFor="show-revoked">{`Show revoked (${revokedCount})`}</Label>
+          </Inline>
+        )}
+      </Inline>
+      {showConnect && <ConnectHelp mcpUrl={mcpUrl} />}
       {admin ? (
-        <Stack space="space.100">
-          <Label labelFor="agent-name">New agent</Label>
-          <Inline space="space.100">
-            <TextInput key={`name-${formRound}`} id="agent-name" placeholder="e.g. Coding agent (backend team)" onText={setName} />
-            <TextInput key={`projects-${formRound}`} id="agent-projects" placeholder="Projects, e.g. KAN, OPS (empty = all)" onText={setProjects} />
-          </Inline>
-          <Inline space="space.200">
-            {Object.entries(ACTION_LABELS).map(([a, label]) => (
-              <Checkbox key={a} label={label} isChecked={actions.includes(a)} onChange={() => toggleAction(a)} />
-            ))}
-          </Inline>
-          <Text>Leave every action unticked to allow them all. The key is bound to the first Jira user who uses it.</Text>
-          <Inline alignInline="start">
-            <Button appearance="primary" onClick={register} isDisabled={!name.trim()}>Register agent</Button>
-          </Inline>
-        </Stack>
+        <Box xcss={sectionCardStyle}>
+          <Stack space="space.100">
+            <Label labelFor="agent-name">New agent</Label>
+            <Inline space="space.100">
+              <TextInput key={`name-${formRound}`} id="agent-name" placeholder="e.g. Coding agent (backend team)" onText={setName} />
+              <TextInput key={`projects-${formRound}`} id="agent-projects" placeholder="Projects, e.g. KAN, OPS (empty = all)" onText={setProjects} />
+            </Inline>
+            <Inline space="space.200" shouldWrap>
+              {Object.entries(ACTION_LABELS).map(([a, label]) => (
+                <Checkbox key={a} label={label} isChecked={actions.includes(a)} onChange={() => toggleAction(a)} />
+              ))}
+            </Inline>
+            <Text>Leave every action unticked to allow them all. The key is bound to the first Jira user who uses it.</Text>
+            <Inline alignInline="start">
+              <Button appearance="primary" onClick={register} isDisabled={!name.trim()}>Register agent</Button>
+            </Inline>
+          </Stack>
+        </Box>
       ) : <Text>Only Jira admins can register or revoke agents.</Text>}
       {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
       {issued && (
@@ -570,10 +673,35 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
           <Text>Give this key to the agent. It passes it as agentKey on every Agent Ledger tool call.</Text>
         </SectionMessage>
       )}
+      {admin && editing && (
+        <Box xcss={sectionCardStyle}>
+          <Stack space="space.100">
+            <Heading as="h4">{`Edit scope: ${editing.name}`}</Heading>
+            <Label labelFor="edit-agent-projects">Projects (comma-separated, empty = all)</Label>
+            <TextInput
+              key={`edit-proj-${editRound}`}
+              id="edit-agent-projects"
+              placeholder="e.g. PLAT, OPS (empty = all)"
+              initial={editing.projects}
+              onText={(v) => setEditing((cur) => (cur ? { ...cur, projects: v } : cur))}
+            />
+            <Inline space="space.200" shouldWrap>
+              {Object.entries(ACTION_LABELS).map(([a, label]) => (
+                <Checkbox key={a} label={label} isChecked={editing.actions.includes(a)} onChange={() => toggleEditAction(a)} />
+              ))}
+            </Inline>
+            <Text>Updating scope keeps the agent's existing key and user binding intact.</Text>
+            <Inline space="space.100">
+              <Button appearance="primary" onClick={saveScope}>Save scope</Button>
+              <Button appearance="subtle" onClick={() => setEditing(null)}>Cancel</Button>
+            </Inline>
+          </Stack>
+        </Box>
+      )}
       <DynamicTable
-        emptyView="No agents registered yet."
+        emptyView={revokedCount > 0 && !showRevoked ? 'No active agents. Toggle "Show revoked" to view revoked agents.' : 'No agents registered yet.'}
         head={headOf(['Agent', 'Scope', 'Bound to', 'Last used', 'Key ends with', 'Status', 'Actions'])}
-        rows={agents.map((a) => ({
+        rows={shownAgents.map((a) => ({
           key: a.id,
           cells: cellsOf([
             a.name,
@@ -584,6 +712,7 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
             a.revoked ? <Lozenge appearance="removed">revoked</Lozenge> : <Lozenge appearance="success">active</Lozenge>,
             admin && !a.revoked ? (
               <Inline space="space.050">
+                <Button appearance="subtle" onClick={() => startEdit(a)}>Edit scope</Button>
                 <Button appearance="subtle" onClick={() => rotate(a.id)}>New key</Button>
                 <Button appearance="subtle" onClick={() => revoke(a.id)}>Revoke</Button>
               </Inline>
@@ -597,13 +726,23 @@ const AgentsPanel = ({ admin, agents, mcpUrl, reload }) => {
 
 const App = () => {
   const [data, setData] = useState(null);
+  const [reloading, setReloading] = useState(false);
   const reload = () => invoke('overview').then(setData).catch((e) => setData({ error: errorText(e) }));
+  const refresh = async () => {
+    setReloading(true);
+    try { await reload(); } finally { setReloading(false); }
+  };
   useEffect(() => { reload(); }, []);
   if (!data) return <Spinner />;
   if (data.error) return <SectionMessage appearance="error"><Text>{data.error}</Text></SectionMessage>;
   return (
     <Stack space="space.200">
-      <Text>What AI agents did in Jira through Agent Ledger: which verified agent, for which user, why, and what changed. Refused attempts are kept too.</Text>
+      <Inline spread="space-between" alignBlock="center" space="space.200">
+        <Text>What AI agents did in Jira through Agent Ledger: which verified agent, for which user, why, and what changed. Refused attempts are kept too.</Text>
+        <Button appearance="subtle" isDisabled={reloading} onClick={refresh}>
+          {reloading ? 'Refreshing…' : 'Refresh'}
+        </Button>
+      </Inline>
       <Tabs id="agent-ledger-tabs">
         <TabList>
           <Tab>Ledger</Tab>

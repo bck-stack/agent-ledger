@@ -9,8 +9,9 @@ const { createRequest, getRequest, listPending } = await import('../src/lib/appr
 const { issueUpdatedTrigger } = await import('../src/triggers.js');
 const { textToAdf } = await import('../src/lib/format.js');
 const {
-  revertLedgerEntry, loadIssueActivity, decideRequest, loadOverview, loadLedgerPage, registerAgentAction,
+  revertLedgerEntry, loadIssueActivity, decideRequest, loadOverview, loadLedgerPage, registerAgentAction, updateAgentScopeAction,
 } = await import('../src/resolvers.js');
+const { reviewEvidence } = await import('../src/review.js');
 const {
   getIssueTool, addCommentTool, searchIssuesTool, createIssueTool, updateLabelsTool, assignIssueTool, updateDescriptionTool, transitionTool, scopeJql,
 } = await import('../src/tools.js');
@@ -651,4 +652,127 @@ test('the approver sees which criteria a description edit would change', async (
 test('more than 100 waiting requests are all listed', async () => {
   for (let i = 0; i < 130; i++) await createRequest({ tool: 'transition', args: {}, entry: { issueKey: `PLAT-${i}` }, rule: 'x' });
   assert.equal((await listPending()).length, 130);
+});
+
+test('denying with a note records human feedback and returns it on get-issue and Rovo review', async () => {
+  const { key } = await registerAgent({ name: 'Copilot', createdBy: 'admin-1', projects: 'PLAT' });
+  await setPolicy({ criteriaNeedsApproval: true, protectedLabels: [] });
+  jiraMock.handler = (path) => {
+    if (path.includes('/mypermissions')) return { data: { permissions: { ADMINISTER: { havePermission: true } } } };
+    if (path.includes('/rest/api/3/issue/PLAT-10')) return { data: makeIssue() };
+    return { data: {} };
+  };
+
+  const pendingMsg = await updateDescriptionTool({
+    agentKey: key, reason: 'Tick box', issueKey: 'PLAT-10', description: '- [x] Add unit tests',
+  }, CTX);
+  const reqId = /Request ([a-f0-9-]+)/i.exec(pendingMsg)?.[1];
+  assert.ok(reqId);
+
+  const denied = await decideRequest({
+    id: reqId, approve: false, note: 'Tests miss boundary date case', accountId: 'lead-1', cloudId: 'site-cloud-id',
+  });
+  assert.equal(denied.ok, true);
+
+  const { entries } = await listForIssue('PLAT-10');
+  const entry = entries.find((e) => e.outcome === 'denied');
+  assert.equal(entry.decisionNote, 'Tests miss boundary date case');
+  assert.match(entry.detail, /Tests miss boundary date case/);
+
+  const read = JSON.parse(await getIssueTool({ agentKey: key, reason: 'Check feedback', issueKey: 'PLAT-10' }, CTX));
+  assert.equal(read.recentDenials.length, 1);
+  assert.equal(read.recentDenials[0].note, 'Tests miss boundary date case');
+
+  const review = JSON.parse(await reviewEvidence({ issueKey: 'PLAT-10', context: { cloudId: 'site-cloud-id' } }));
+  assert.equal(review.recentAgentActivity.find((a) => a.outcome === 'denied').decisionNote, 'Tests miss boundary date case');
+});
+
+test('approving a Done transition records fresh live evidence instead of stale queued evidence', async () => {
+  await setPolicy({ doneNeedsEvidence: true, doneNeedsApproval: true, protectedLabels: [] });
+  const req = await createRequest({
+    tool: 'transition',
+    args: { issueKey: 'PLAT-10', to: 'Done' },
+    entry: { issueKey: 'PLAT-10', agent: { id: 'a1', name: 'Bot' }, reason: 'Ready for review' },
+    rule: 'The evidence could not be read in full, so a human decides',
+    evidence: { verdict: 'unknown', findings: ['Old stale graph error'] },
+  });
+
+  jiraMock.handler = (path, opts) => {
+    if (path.includes('/mypermissions')) return { data: { permissions: { ADMINISTER: { havePermission: true } } } };
+    if (path.includes('/transitions') && (opts.method || 'GET') === 'GET') {
+      return { data: { transitions: [{ id: '31', name: 'Done', to: { name: 'Done', statusCategory: { key: 'done' } } }] } };
+    }
+    if (path.includes('/rest/api/3/issue/PLAT-10') && (opts.method || 'GET') === 'GET') {
+      return {
+        data: makeIssue({
+          description: textToAdf('- [x] Add unit tests'),
+        }),
+      };
+    }
+    return { data: {} };
+  };
+  graph.response = {
+    data: {
+      prs: { edges: [{ node: { title: 'PR #7', status: 'MERGED', url: 'https://example.com/pr/7' } }] },
+      deployments: { edges: [{ node: { state: 'SUCCESSFUL', environment: { displayName: 'staging' } } }] },
+    },
+  };
+
+  const res = await decideRequest({ id: req.id, approve: true, accountId: 'admin-1', cloudId: 'site-cloud-id' });
+  assert.equal(res.ok, true);
+  const { entries } = await listForIssue('PLAT-10');
+  const approved = entries.find((e) => e.outcome === 'done');
+  assert.equal(approved.evidence.verdict, 'pass');
+  assert.ok(!approved.evidence.findings.includes('Old stale graph error'));
+});
+
+test('non-admin overview paginates past restricted projects and marks project-admin revert flags', async () => {
+  // Seed one older accessible entry in PUB, then 55 newer entries in restricted SEC so page 1 has 0 PUB entries.
+  const pubEntry = await record({
+    tool: 'update-summary', outcome: 'done', issueKey: 'PUB-1', accountId: 'u-other',
+    agent: { id: 'a1', name: 'Bot' }, change: { field: 'summary', from: 'A', to: 'B' },
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  for (let i = 0; i < 55; i++) {
+    await record({ tool: 'add-comment', outcome: 'done', issueKey: `SEC-${i}`, accountId: 'u-other', agent: { id: 'a2', name: 'SecBot' } });
+  }
+  const viewOnlyEntry = await record({
+    tool: 'update-summary', outcome: 'done', issueKey: 'VIEW-1', accountId: 'u-other',
+    agent: { id: 'a1', name: 'Bot' }, change: { field: 'summary', from: 'X', to: 'Y' },
+  });
+
+  jiraMock.handler = (path) => {
+    if (path.includes('/project/search')) return { data: { isLast: true, values: [{ key: 'PUB' }, { key: 'VIEW' }] } };
+    if (path.includes('/mypermissions') && path.includes('projectKey=PUB')) {
+      return { data: { permissions: { ADMINISTER: { havePermission: false }, ADMINISTER_PROJECTS: { havePermission: true } } } };
+    }
+    if (path.includes('/mypermissions')) {
+      return { data: { permissions: { ADMINISTER: { havePermission: false }, ADMINISTER_PROJECTS: { havePermission: false } } } };
+    }
+    return { data: {} };
+  };
+
+  const ov = await loadOverview({ accountId: 'u-lead' });
+  assert.equal(ov.admin, false);
+  const gotPub = ov.entries.find((e) => e.id === pubEntry.id);
+  const gotView = ov.entries.find((e) => e.id === viewOnlyEntry.id);
+  assert.ok(gotPub, 'must paginate past restricted page 1 to find PUB-1');
+  assert.equal(gotPub.canRevert, true, 'project admin can revert PUB-1 from global ledger');
+  assert.equal(gotView.canRevert, false, 'non-admin of VIEW cannot revert VIEW-1');
+});
+
+test('updateAgentScopeAction validates project keys against Jira and saves new scope', async () => {
+  const { agent } = await registerAgent({ name: 'Scope Bot', createdBy: 'admin-1', projects: 'PLAT' });
+  jiraMock.handler = (path) => {
+    if (path.includes('/mypermissions')) return { data: { permissions: { ADMINISTER: { havePermission: true } } } };
+    if (path.includes('/rest/api/3/project/BAD')) return { ok: false, status: 404, data: { errorMessages: ['Not found'] } };
+    return { data: { key: 'OPS' } };
+  };
+  await assert.rejects(
+    () => updateAgentScopeAction({ id: agent.id, projects: 'BAD', actions: [] }),
+    /No Jira project with key BAD/,
+  );
+  const saved = await updateAgentScopeAction({ id: agent.id, projects: 'PLAT, OPS', actions: ['get-issue'] });
+  assert.deepEqual(saved.projects, ['PLAT', 'OPS']);
+  assert.deepEqual(saved.actions, ['get-issue']);
 });
