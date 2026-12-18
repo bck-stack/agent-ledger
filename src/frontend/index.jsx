@@ -180,7 +180,7 @@ const LedgerPanel = ({ admin, first, firstCursor, agents, reload }) => {
   );
 };
 
-const APPROVAL_WIDTHS = { Asked: 8, 'For user': 10, Agent: 9, Issue: 8, Request: 19, Reason: 12, Rule: 12, Evidence: 11, Decision: 11 };
+const APPROVAL_WIDTHS = { Asked: 8, 'For user': 10, Agent: 9, Issue: 7, Request: 14, Reason: 12, Rule: 11, Evidence: 19, Decision: 10 };
 
 const ApprovalsPanel = ({ admin, approverRole, pending, reload }) => {
   const [error, setError] = useState(null);
