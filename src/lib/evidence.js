@@ -91,7 +91,8 @@ async function linkedWork(cloudId, issueId) {
     const causes = (errors || []).filter((e) => e.extensions?.classification !== 'NullValueInNonNullableField');
     const said = (errors || []).filter((e) => !((empty.length || gaps || causes.length) && e.extensions?.classification === 'NullValueInNonNullableField')).map((e) => e.message);
     if (empty.length || gaps) console.warn('agent-ledger evidence: the graph returned empty items', JSON.stringify(errors || []).slice(0, 1000));
-    return { ...result, fromJira, graphError: [...empty, ...said].join('; ').slice(0, 300) || null };
+    // The pull request and deployment queries fail separately, often with the same words: say each reason once.
+    return { ...result, fromJira, graphError: [...new Set([...empty, ...said])].join('; ').slice(0, 300) || null };
   } catch (e) {
     const result = { pullRequests: [], deployments: [] };
     const fromJira = await addJiraDevelopment(result, issueId);

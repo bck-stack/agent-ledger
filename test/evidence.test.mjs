@@ -101,6 +101,7 @@ const GRAPH_DOWN = {
   data: null,
   errors: [
     { message: 'Permission checks are temporarily unavailable. Please retry after a short delay.' },
+    { message: 'Permission checks are temporarily unavailable. Please retry after a short delay.' },
     { message: "The field at path '/graphStore/cypherQueryV2' was declared as a non null type", extensions: { classification: 'NullValueInNonNullableField' } },
   ],
 };
