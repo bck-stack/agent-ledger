@@ -28,19 +28,48 @@ export async function getIssue(key) {
 
 let developmentFieldId;
 
+/** The raw value of Jira's Development field for an issue, or null when the site has no such field or it is empty. */
+async function developmentField(issueIdOrKey) {
+  if (!developmentFieldId) {
+    const fields = await jira(route`/rest/api/3/field`);
+    // Only a found id is kept, so a call that could not list the fields does not turn the fallback off for good.
+    developmentFieldId = (Array.isArray(fields) ? fields : []).find((f) => String(f.schema?.custom).endsWith(':devsummarycf'))?.id || null;
+  }
+  if (!developmentFieldId) return null;
+  const d = await jira(route`/rest/api/3/issue/${issueIdOrKey}?fields=${developmentFieldId}`);
+  return String(d?.fields?.[developmentFieldId] ?? '') || null;
+}
+
 /**
  * The state Jira's Development panel gives the pull requests linked to an issue: OPEN while any of them is open,
  * otherwise MERGED or DECLINED; null when nothing is linked or the site has no Development field. Its value is text,
  * for example "{pullrequest={dataType=pullrequest, state=MERGED, stateCount=1}, json=...}".
  */
 export async function getDevelopmentState(issueIdOrKey) {
-  if (developmentFieldId === undefined) {
-    const fields = await jira(route`/rest/api/3/field`);
-    developmentFieldId = (Array.isArray(fields) ? fields : []).find((f) => String(f.schema?.custom).endsWith(':devsummarycf'))?.id || null;
+  return (await getDevelopmentSummary(issueIdOrKey))?.pullRequestState || null;
+}
+
+/**
+ * What Jira's Development field says about an issue: the pull request state (as in getDevelopmentState) and the
+ * latest deployment to each environment, e.g. { environment: 'staging', status: 'DEPLOYED', at }. The field is a
+ * cache that can miss items (on 18 Dec 2026 it left out a merged pull request the Development panel listed), so it
+ * can show a problem but cannot prove there is none. Null when the site has no such field or it is empty.
+ */
+export async function getDevelopmentSummary(issueIdOrKey) {
+  const raw = await developmentField(issueIdOrKey);
+  if (!raw) return null;
+  const pullRequestState = raw.match(/pullrequest=\{[^}]*\bstate=([A-Z]+)/)?.[1] || null;
+  let deployments = [];
+  const at = raw.indexOf('json=');
+  if (at >= 0) {
+    try {
+      const summary = JSON.parse(raw.slice(at + 5, raw.length - 1))?.cachedValue?.summary;
+      deployments = (summary?.['deployment-environment']?.overall?.topEnvironments || [])
+        .filter((e) => e?.title)
+        .map((e) => ({ environment: String(e.title), status: String(e.status || 'UNKNOWN').toUpperCase(), at: e.lastUpdated || null }));
+    } catch { /* the readable part above still gives the pull request state */ }
   }
-  if (!developmentFieldId) return null;
-  const d = await jira(route`/rest/api/3/issue/${issueIdOrKey}?fields=${developmentFieldId}`);
-  return String(d?.fields?.[developmentFieldId] ?? '').match(/pullrequest=\{[^}]*\bstate=([A-Z]+)/)?.[1] || null;
+  return { pullRequestState, deployments };
 }
 
 export async function searchIssues(jql, maxResults = 20) {

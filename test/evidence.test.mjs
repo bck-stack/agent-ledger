@@ -95,3 +95,54 @@ test('a pull request neither source can describe is unknown, not missing and not
   assert.deepEqual(r.findings, ['Teamwork Graph could not be read: 1 linked pull request(s) listed without details, so the state is unknown']);
   assert.equal(readinessSummary(r).prText, 'Could not be read');
 });
+
+// What Teamwork Graph answered on the demo site on 18 Dec 2026 for every issue, and the Development field of PLAT-33519.
+const GRAPH_DOWN = {
+  data: null,
+  errors: [
+    { message: 'Permission checks are temporarily unavailable. Please retry after a short delay.' },
+    { message: "The field at path '/graphStore/cypherQueryV2' was declared as a non null type", extensions: { classification: 'NullValueInNonNullableField' } },
+  ],
+};
+const deployed = (status, pr = '') => `{${pr}repository={count=3, dataType=repository}, deployment-environment={dataType=deployment-environment, successfulCount=1, topEnvironments=[{lastUpdated=2026-12-18T06:20:48.000+0000, id=0, position=0, title=staging, projectId=0, status=${status}}]}, json={"cachedValue":{"errors":[],"summary":{"deployment-environment":{"overall":{"count":1,"topEnvironments":[{"lastUpdated":"2026-12-18T06:20:48.000+0000","id":0,"position":0,"title":"staging","projectId":0,"status":"${status}"}],"dataType":"deployment-environment"}}}},"isStale":true}}`;
+
+test('when the graph answers nothing, Jira\'s Development data shows the deployment but a human still decides', async (t) => {
+  t.after(() => { jiraMock.handler = null; });
+  graph.response = GRAPH_DOWN;
+  jiraMock.handler = development(deployed('DEPLOYED', 'pullrequest={dataType=pullrequest, state=MERGED, stateCount=1}, '));
+  const r = await report(doc(task('a', true)));
+  assert.equal(r.verdict, 'unknown');
+  assert.deepEqual(r.findings, [
+    'All 1 acceptance criteria ticked',
+    "Linked pull requests merged, according to Jira's Development data",
+    "Latest deployment to staging succeeded, according to Jira's Development data",
+    'Teamwork Graph could not be read: Permission checks are temporarily unavailable. Please retry after a short delay.',
+    "Jira's Development data can miss linked items, so a human decides",
+  ]);
+  const card = readinessSummary(r);
+  assert.equal(card.prText, 'merged');
+  assert.equal(card.deployText, 'SUCCESSFUL (staging)');
+});
+
+test('when the graph answers nothing, a failed deployment or an open pull request in Jira\'s data still blocks done', async (t) => {
+  t.after(() => { jiraMock.handler = null; });
+  graph.response = GRAPH_DOWN;
+  jiraMock.handler = development(deployed('FAILED'));
+  const failedDeploy = await report(doc(task('a', true)));
+  assert.equal(failedDeploy.verdict, 'fail');
+  assert.ok(failedDeploy.findings.includes("Latest deployment to staging is FAILED, according to Jira's Development data"));
+
+  jiraMock.handler = development(deployed('DEPLOYED', 'pullrequest={dataType=pullrequest, state=OPEN, stateCount=1}, '));
+  const openPr = await report(doc(task('a', true)));
+  assert.equal(openPr.verdict, 'fail');
+  assert.ok(openPr.findings.includes("A linked pull request is still open, according to Jira's Development data"));
+});
+
+test('a graph answer without errors is not replaced by Jira\'s Development data', async (t) => {
+  t.after(() => { jiraMock.handler = null; });
+  graph.response = { data: {} };
+  jiraMock.handler = development(deployed('DEPLOYED'));
+  const r = await report(doc(task('a', true)));
+  assert.equal(r.verdict, 'pass');
+  assert.deepEqual(r.deployments, []);
+});

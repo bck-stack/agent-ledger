@@ -1,6 +1,6 @@
 import api, { getAppContext } from '@forge/api';
 import { criteriaFromDescription } from './format.js';
-import { getDevelopmentState } from './jira.js';
+import { getDevelopmentState, getDevelopmentSummary } from './jira.js';
 
 // The acceptance check: before an agent may call an issue done, collect the evidence and say plainly whether it holds
 // up. No model is involved, so the verdict cannot be talked into anything: it is ticked criteria, merged pull
@@ -19,6 +19,22 @@ const LINKED = `query offera_doneEvidence($id: ID!) {
     edges { node { __typename ... on ExternalDeployment { displayName state lastUpdatedAt environment { displayName type } } } }
   }
 }`;
+
+/**
+ * Adds what Jira's Development data says to `result` when Teamwork Graph gave nothing: the pull request state and the
+ * latest deployment to each environment (DEPLOYED counts as SUCCESSFUL). True when it added anything.
+ */
+async function addJiraDevelopment(result, issueId) {
+  const dev = await getDevelopmentSummary(issueId).catch((e) => { console.warn('agent-ledger evidence: Development data', String(e.message || e)); return null; });
+  if (dev?.pullRequestState) {
+    result.pullRequests.push({ title: "seen in Jira's Development data", status: dev.pullRequestState, url: null, fromJira: true });
+  }
+  for (const d of dev?.deployments || []) {
+    result.deployments.push({ name: d.environment, state: d.status === 'DEPLOYED' ? 'SUCCESSFUL' : d.status, environment: d.environment, at: d.at, fromJira: true });
+  }
+  result.deployments.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return result.pullRequests.length > 0 || result.deployments.length > 0;
+}
 
 /** Pull requests and deployments linked to the issue, from Teamwork Graph. Errors are reported, not thrown. */
 async function linkedWork(cloudId, issueId) {
@@ -51,12 +67,21 @@ async function linkedWork(cloudId, issueId) {
         gaps = true;
       }
     }
-    // An empty item also comes with a GraphQL schema error of its own; the line above already says it in plain words.
-    const said = (errors || []).filter((e) => !((empty.length || gaps) && e.extensions?.classification === 'NullValueInNonNullableField')).map((e) => e.message);
+    // When the graph answers nothing at all (on the demo site on 18 Dec 2026: "Permission checks are temporarily
+    // unavailable", for every issue and both app environments, while the same build read the graph on another site),
+    // Jira's own Development data still says whether a pull request is open and how the latest deployments went.
+    // That data can miss items, so it can show a problem but never proves there is none: the verdict stays with a human.
+    const fromJira = !data?.prs && !data?.deployments && (errors || []).length > 0 && await addJiraDevelopment(result, issueId);
+    // A missing item, or a whole answer missing, also comes with a GraphQL schema error of its own ("... declared as a
+    // non null type ..."); the line above or the error that caused it already says it in plain words.
+    const causes = (errors || []).filter((e) => e.extensions?.classification !== 'NullValueInNonNullableField');
+    const said = (errors || []).filter((e) => !((empty.length || gaps || causes.length) && e.extensions?.classification === 'NullValueInNonNullableField')).map((e) => e.message);
     if (empty.length || gaps) console.warn('agent-ledger evidence: the graph returned empty items', JSON.stringify(errors || []).slice(0, 1000));
-    return { ...result, graphError: [...empty, ...said].join('; ').slice(0, 300) || null };
+    return { ...result, fromJira, graphError: [...empty, ...said].join('; ').slice(0, 300) || null };
   } catch (e) {
-    return { pullRequests: [], deployments: [], graphError: String(e.message || e).slice(0, 300) };
+    const result = { pullRequests: [], deployments: [] };
+    const fromJira = await addJiraDevelopment(result, issueId);
+    return { ...result, fromJira, graphError: String(e.message || e).slice(0, 300) };
   }
 }
 
@@ -67,7 +92,7 @@ async function linkedWork(cloudId, issueId) {
  */
 export async function evidenceReport({ cloudId, issueId, description }) {
   const criteria = criteriaFromDescription(description);
-  const { pullRequests, deployments, graphError } = await linkedWork(cloudId || siteCloudId(), issueId);
+  const { pullRequests, deployments, graphError, fromJira } = await linkedWork(cloudId || siteCloudId(), issueId);
   if (graphError) console.warn('agent-ledger evidence: Teamwork Graph error', graphError);
   const findings = [];
   let failed = false;
@@ -91,10 +116,14 @@ export async function evidenceReport({ cloudId, issueId, description }) {
   }
   if (deployments.length) {
     const latest = deployments[0];
-    if (latest.state !== 'SUCCESSFUL') { failed = true; findings.push(`Latest deployment "${latest.name}" is ${latest.state}`); }
+    if (latest.fromJira) {
+      if (latest.state !== 'SUCCESSFUL') { failed = true; findings.push(`Latest deployment to ${latest.environment} is ${latest.state}, according to Jira's Development data`); }
+      else findings.push(`Latest deployment to ${latest.environment} succeeded, according to Jira's Development data`);
+    } else if (latest.state !== 'SUCCESSFUL') { failed = true; findings.push(`Latest deployment "${latest.name}" is ${latest.state}`); }
     else findings.push(`Latest deployment "${latest.name}" succeeded${latest.environment ? ` (${latest.environment})` : ''}`);
   }
   if (graphError) findings.push(`Teamwork Graph could not be read: ${graphError}`);
+  if (fromJira) findings.push("Jira's Development data can miss linked items, so a human decides");
 
   const hasEvidence = checklist.length || pullRequests.length || deployments.length;
   // Evidence that could not be read is not evidence that holds: a graph error leaves the verdict to a human.
